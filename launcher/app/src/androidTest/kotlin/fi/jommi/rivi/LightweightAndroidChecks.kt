@@ -168,6 +168,35 @@ internal object LightweightAndroidChecks {
                 }
                 waitFor(i) { settled() && (field("root") as ScrollView).scrollY==0 && rows().values.all { it.scrollX==0 } }
             }
+            test("Returning Home from an opaque activity keeps the shelf and accepts the first Right press") {
+                main(i) {
+                    val card = call("focusTarget", "discover-light:42") as View
+                    check(card.requestFocusFromTouch())
+                    call("revealFocus", card)
+                }
+                waitFor(i, ::settled)
+                val shelf = main(i) { rows().getValue("discover") }
+                val away = i.startActivitySync(Intent(context, CardFocusTestActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as CardFocusTestActivity
+                try {
+                    waitFor(i) { field("visible") == false }
+                    main(i) {
+                        away.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                            .setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    waitFor(i) { activity.hasWindowFocus() }
+                    main(i) {
+                        check(rows().getValue("discover") === shelf)
+                        check(activity.currentFocus?.tag == "discover-light:42")
+                    }
+                    i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    waitFor(i) { settled() && field("refreshAfterFrame") == false && activity.currentFocus?.tag == "discover-light:43" }
+                } finally {
+                    main(i) { if (!away.isFinishing) away.finish() }
+                }
+                main(i) { call("resetHomePosition") }
+                waitFor(i, ::settled)
+            }
             test("Background pressure drops bitmap references while preserving Home and its selected identity") {
                 val bitmap=Bitmap.createBitmap(80,45,Bitmap.Config.RGB_565)
                 main(i) {
