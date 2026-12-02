@@ -251,8 +251,10 @@ class MainActivity : Activity() {
         // here could pull focus back after the user's first D-pad press.
         if(pendingViewport==null && currentFocus?.tag==saved.focus && viewport()==saved)return
         val revision=viewportRevision
+        val focusBeforeRestore=currentFocus
         ui.post {
-            if(visible && !pausedForContent && !isFinishing && !isDestroyed && revision==viewportRevision) {
+            if(visible && !pausedForContent && !isFinishing && !isDestroyed &&
+                revision==viewportRevision && currentFocus===focusBeforeRestore) {
                 restoreRows(saved.rows)
                 focusTarget(saved.focus)?.requestFocusFromTouch()
                 root.scrollTo(0,saved.y); revealFocus(currentFocus)
