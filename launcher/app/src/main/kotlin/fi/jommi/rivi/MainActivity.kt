@@ -50,6 +50,19 @@ class MainActivity : Activity() {
     private var deferActiveRefresh=false
     private var providerRefreshPending=false
     private var pausedForContent=false
+    private var returningFromStop=false
+    private var refreshAfterFrame=false
+    private val finishWarmStart=Runnable {
+        refreshAfterFrame=false
+        if(visible && !isFinishing && !isDestroyed) {
+            resumeHomeData()
+            if(providerRefreshPending && !settingsSuspended)refreshProviderRows()
+            loadVisibleArt()
+        }
+    }
+    private val warmFrame=android.view.Choreographer.FrameCallback {
+        ui.post(finishWarmStart)
+    }
     private val deferredRows=HashSet<String>()
     private var appReturnViewport:Viewport?=null
     private var reminderBanner:TextView?=null
@@ -160,12 +173,21 @@ class MainActivity : Activity() {
         RbtvHandoffService.cancel()
         registerReceiver(tickReceiver,IntentFilter(Intent.ACTION_TIME_TICK).apply { addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED) })
         updateClock()
-        resumeHomeData()
-        ui.post(retryArtwork)
+        if(returningFromStop && ready && !settingsSuspended) {
+            refreshAfterFrame=true
+            android.view.Choreographer.getInstance().postFrameCallback(warmFrame)
+        } else {
+            resumeHomeData()
+            ui.post(retryArtwork)
+        }
         // onStop removes timers; preserve recovery for cards still in their failure backoff.
         ui.postDelayed(retryArtwork,30_000)
     }
     override fun onStop() {
+        returningFromStop=true
+        android.view.Choreographer.getInstance().removeFrameCallback(warmFrame)
+        ui.removeCallbacks(finishWarmStart)
+        refreshAfterFrame=false
         settingsKeys.reset()
         appShortcutKeys.reset()
         AppUpdater.cancelHomeCheck()
@@ -216,17 +238,23 @@ class MainActivity : Activity() {
     }
     override fun onResume() {
         super.onResume(); pausedForContent=false
+        returningFromStop=false
         // Audio devices is translucent: returning from it can resume Home without onStart.
         // Reclaim the listener here so its switch cannot retain a stale/busy panel state.
         BluetoothControlSession.listen(this) { bluetoothQuickSwitch?.bind(it) }
         if(!BluetoothControlSession.busy)BluetoothControlSession.start(this)
         if(settingsSuspended)return
-        if(providerRefreshPending)refreshProviderRows()
+        if(providerRefreshPending && !refreshAfterFrame)refreshProviderRows()
         val saved=appReturnViewport ?: return
         appReturnViewport=null
+        // A retained card already has the right scroll and focus. A queued restore
+        // here could pull focus back after the user's first D-pad press.
+        if(pendingViewport==null && currentFocus?.tag==saved.focus && viewport()==saved)return
         val revision=viewportRevision
+        val focusBeforeRestore=currentFocus
         ui.post {
-            if(visible && !pausedForContent && !isFinishing && !isDestroyed && revision==viewportRevision) {
+            if(visible && !pausedForContent && !isFinishing && !isDestroyed &&
+                revision==viewportRevision && currentFocus===focusBeforeRestore) {
                 restoreRows(saved.rows)
                 focusTarget(saved.focus)?.requestFocusFromTouch()
                 root.scrollTo(0,saved.y); revealFocus(currentFocus)
@@ -240,7 +268,14 @@ class MainActivity : Activity() {
         searchPanel?.dismiss();searchPanel=null
         val configureLayout=i?.hasExtra("layout")==true
         applyIntent(i)
-        if(configureLayout) { render(reset=true); if(visible)startContent() } else resetHomePosition()
+        val warmHomeIntent = returningFromStop && ready &&
+            i?.action == Intent.ACTION_MAIN && i.hasCategory(Intent.CATEGORY_HOME)
+        if (configureLayout) {
+            render(reset=true)
+            if (visible) startContent()
+        } else if (!warmHomeIntent) {
+            resetHomePosition()
+        }
     }
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults)
@@ -786,7 +821,7 @@ class MainActivity : Activity() {
         } finally { page=outer }
     }
     private fun refreshProviderRows() {
-        if(pausedForContent || appActionPanel?.isShowing==true) { providerRefreshPending=true; return }
+        if(pausedForContent || refreshAfterFrame || appActionPanel?.isShowing==true) { providerRefreshPending=true; return }
         providerRefreshPending=false; deferActiveRefresh=true
         try { refreshHomeRows() } finally { deferActiveRefresh=false }
     }
