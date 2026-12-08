@@ -8,14 +8,13 @@ class BalancedHomeLayoutTest {
     @Test fun measuredSplitFitsTheApprovedViewport() {
         assertEquals(1920,2*BalancedHomeLayout.INSET+BalancedHomeLayout.WIDTH)
         assertEquals(BalancedHomeLayout.WIDTH,BalancedHomeLayout.HERO_WIDTH+BalancedHomeLayout.SPLIT_GAP+BalancedHomeLayout.DISCOVERY_WIDTH)
-        assertTrue(3*BalancedHomeLayout.POSTER_WIDTH+2*BalancedHomeLayout.POSTER_GAP<=BalancedHomeLayout.DISCOVERY_WIDTH)
         assertEquals(502,BalancedHomeLayout.stageHeight(1f))
         assertEquals(128,BalancedHomeLayout.continuationHeight(1f))
     }
     @Test fun enlargedTextReservesSpaceInsteadOfOverlappingDifferentPicks() {
         for(font in listOf(1f,1.3f,2f)) {
             assertTrue(BalancedHomeLayout.headingHeight(font)>=BalancedHomeLayout.discoveryActionHeight(font))
-            assertEquals(BalancedHomeLayout.headingHeight(font)+BalancedHomeLayout.posterHeight(font),BalancedHomeLayout.stageHeight(font))
+            assertEquals(BalancedHomeLayout.headingHeight(font)+BalancedHomeLayout.shelfHeight(font),BalancedHomeLayout.stageHeight(font))
             assertTrue(BalancedHomeLayout.continuationHeight(font)>=128)
         }
         assertTrue(BalancedHomeLayout.stageHeight(1.3f)>BalancedHomeLayout.stageHeight(1f))
@@ -40,26 +39,15 @@ class BalancedHomeLayoutTest {
             assertTrue("Action lost poster separation",bottom>=12*unit)
             assertTrue("Heading control became a wide pill",BalancedHomeLayout.discoveryActionWidth(font)<=240)
             assertTrue("Discover label has no breathing room",BalancedHomeLayout.DISCOVERY_WIDTH-BalancedHomeLayout.discoveryActionWidth(font)>400)
-            assertEquals(360f,BalancedHomeLayout.POSTER_WIDTH*1.5f,0f)
         }
     }
     @Test fun invalidOrSmallFontScaleNeverCollapsesTheStage() {
         for(font in listOf(Float.NaN,Float.POSITIVE_INFINITY,-1f,.5f))assertEquals(502,BalancedHomeLayout.stageHeight(font))
     }
-    @Test fun discoverPostersAreLargerWithoutRemovingTheThirdCardOrGrowingTheViewport() {
-        assertEquals(240,BalancedHomeLayout.POSTER_WIDTH)
-        assertEquals(752,BalancedHomeLayout.DISCOVERY_WIDTH)
-        assertEquals(1000,BalancedHomeLayout.HERO_WIDTH)
-        assertEquals(3,BalancedHomeLayout.POSTER_COUNT)
-        assertEquals(BalancedHomeLayout.DISCOVERY_WIDTH,3*BalancedHomeLayout.POSTER_WIDTH+2*BalancedHomeLayout.POSTER_GAP)
-        assertTrue(BalancedHomeLayout.POSTER_WIDTH>=202*1.18f)
-    }
-    @Test fun largerPortraitsKeepTheirTwoToThreeArtAndOriginalTitleClearance() {
-        val imageHeight=BalancedHomeLayout.POSTER_WIDTH*1.5f
-        assertEquals(360f,imageHeight,0f)
+    @Test fun threeEqualGuideRowsFitTheStageAtBothFontSizes() {
         for(font in listOf(1f,1.3f,2f)) {
-            val originalTitleClearance=81+kotlin.math.ceil(70*(font-1f)).toInt()
-            assertTrue(BalancedHomeLayout.posterHeight(font)-imageHeight>=originalTitleClearance)
+            assertEquals(BalancedHomeLayout.stageHeight(font),BalancedHomeLayout.headingHeight(font)+3*BalancedHomeLayout.guideRowHeight(font))
+            assertTrue(BalancedHomeLayout.HERO_WIDTH>BalancedHomeLayout.DISCOVERY_WIDTH)
         }
     }
     @Test fun discoveryKeepsServicePriorityAndSkipsTheFeatureAndDuplicateTitles() {

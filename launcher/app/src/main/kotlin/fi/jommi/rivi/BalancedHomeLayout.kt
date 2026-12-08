@@ -2,15 +2,13 @@ package fi.jommi.rivi
 
 import kotlin.math.ceil
 
-/** C keeps its split composition, with the owner's larger Discover posters; A/B are unchanged. */
+/** Reference dimensions for the Programme Guide split hero and fixed Discover rows. */
 internal object BalancedHomeLayout {
     const val INSET=64
     const val WIDTH=1792
     const val HERO_WIDTH=1000
     const val SPLIT_GAP=40
     const val DISCOVERY_WIDTH=752
-    const val POSTER_GAP=16
-    const val POSTER_WIDTH=(DISCOVERY_WIDTH-2*POSTER_GAP)/3
     const val POSTER_COUNT=3
     const val TOP_GAP=38
     const val DISCOVERY_ACTION_PADDING=16
@@ -21,10 +19,11 @@ internal object BalancedHomeLayout {
     private fun font(value:Float)=if(value.isFinite())value.coerceAtLeast(1f) else 1f
     fun stackedHeading(fontScale:Float)=font(fontScale)>1.3f
     fun headingHeight(fontScale:Float)=ceil(36*font(fontScale)).toInt()+25+if(stackedHeading(fontScale))discoveryActionHeight(fontScale) else 0
-    fun posterHeight(fontScale:Float)=POSTER_WIDTH*3/2+81+ceil(70*(font(fontScale)-1f)).toInt()
+    fun shelfHeight(fontScale:Float)=POSTER_COUNT*guideRowHeight(fontScale)
     fun discoveryActionHeight(fontScale:Float)=16+ceil(28*font(fontScale)).toInt()
     fun discoveryActionWidth(fontScale:Float)=2*DISCOVERY_ACTION_PADDING+ceil(158*font(fontScale)).toInt()
-    fun stageHeight(fontScale:Float)=headingHeight(fontScale)+posterHeight(fontScale)
+    fun guideRowHeight(fontScale:Float)=147+ceil(24*(font(fontScale)-1f)).toInt()
+    fun stageHeight(fontScale:Float)=headingHeight(fontScale)+shelfHeight(fontScale)
     fun appCaptionHeight(fontScale:Float)=8+ceil(26*font(fontScale)).toInt()
     fun continuationHeight(fontScale:Float)=128+ceil(100*(font(fontScale)-1f)).toInt()
 

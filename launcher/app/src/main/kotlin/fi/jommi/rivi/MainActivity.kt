@@ -700,18 +700,19 @@ class MainActivity : Activity() {
         }
         side.addView(heading,LinearLayout.LayoutParams(-1,px(BalancedHomeLayout.headingHeight(balancedFont))))
         val shelf=FrameLayout(this).apply { clipChildren=false; clipToPadding=false }
-        val posters=row()
+        val posters=column()
         val next=balancedDiscovery()
+        val rowHeight=BalancedHomeLayout.guideRowHeight(balancedFont)
         repeat(BalancedHomeLayout.POSTER_COUNT) { i ->
-            posters.addView(programCard(next.getOrNull(i),PrettTvCard.Mode.POSTER,"next-$i",BalancedHomeLayout.POSTER_WIDTH,BalancedHomeLayout.posterHeight(balancedFont)),
-                LinearLayout.LayoutParams(px(BalancedHomeLayout.POSTER_WIDTH),px(BalancedHomeLayout.posterHeight(balancedFont))).apply { if(i<2)rightMargin=px(BalancedHomeLayout.POSTER_GAP) })
+            val card=programCard(next.getOrNull(i),PrettTvCard.Mode.POSTER,"next-$i",BalancedHomeLayout.DISCOVERY_WIDTH,rowHeight)
+            posters.addView(card,LinearLayout.LayoutParams(-1,px(rowHeight)))
         }
         shelf.addView(posters,FrameLayout.LayoutParams(-1,-1))
         val empty=button("No recommendations yet\nOpen your apps to explore","discovery-empty") { appAnchor?.requestFocusFromTouch() }.apply {
             maxLines=3; gravity=Gravity.CENTER; setPadding(px(24),px(24),px(24),px(24))
         }
         shelf.addView(empty,FrameLayout.LayoutParams(-1,-1))
-        side.addView(shelf,LinearLayout.LayoutParams(-1,px(BalancedHomeLayout.posterHeight(balancedFont))))
+        side.addView(shelf,LinearLayout.LayoutParams(-1,px(BalancedHomeLayout.shelfHeight(balancedFont))))
         upper.addView(side,LinearLayout.LayoutParams(px(BalancedHomeLayout.DISCOVERY_WIDTH),px(stageHeight)))
         page.addView(upper); gap(24); buildApps(94); gap(24)
         updateBalancedDiscovery(next)
@@ -725,7 +726,7 @@ class MainActivity : Activity() {
         val focused=currentFocus
         val focusedProgram=if(focused in posters)boundPrograms[focused?.tag as? String]?.id else null
         posters.forEachIndexed { i,card ->
-            updateBoundProgram("next-$i",next.getOrNull(i),BalancedHomeLayout.POSTER_WIDTH,BalancedHomeLayout.posterHeight(balancedFont))
+            updateBoundProgram("next-$i",next.getOrNull(i),BalancedHomeLayout.DISCOVERY_WIDTH,BalancedHomeLayout.guideRowHeight(balancedFont))
             card.visibility=if(i<next.size)View.VISIBLE else View.INVISIBLE
         }
         val available=posters.take(next.size)
@@ -737,10 +738,10 @@ class MainActivity : Activity() {
         val entry=available.firstOrNull() ?: empty
         hero.nextFocusRightId=entry.id
         available.forEachIndexed { i,card ->
-            card.nextFocusLeftId=available.getOrNull(i-1)?.id ?: hero.id
-            card.nextFocusRightId=available.getOrNull(i+1)?.id ?: card.id
-            card.nextFocusUpId=different.id
-            card.nextFocusDownId=appAnchor?.id ?: hero.id
+            card.nextFocusLeftId=hero.id
+            card.nextFocusRightId=card.id
+            card.nextFocusUpId=available.getOrNull(i-1)?.id ?: different.id
+            card.nextFocusDownId=available.getOrNull(i+1)?.id ?: appAnchor?.id ?: hero.id
         }
         empty.nextFocusLeftId=hero.id; empty.nextFocusRightId=empty.id
         empty.nextFocusUpId=different.id; empty.nextFocusDownId=appAnchor?.id ?: hero.id
@@ -1031,7 +1032,8 @@ class MainActivity : Activity() {
             .setPositiveButton("Open ${sportsDestination()?.label ?: "sports apps"}") { _,_ -> openSports(event) }.setNegativeButton("Close",null).showReadable()
     }
     private fun programCard(p:Program?,mode:PrettTvCard.Mode,key:String,w:Int,h:Int):PrettTvCard {
-        val card=PrettTvCard(this,scale,mode)
+        val corner=if(wide && mode in setOf(PrettTvCard.Mode.SPLIT_HERO,PrettTvCard.Mode.POSTER,PrettTvCard.Mode.CONTINUATION))2f else 15f
+        val card=PrettTvCard(this,scale,mode,corner)
         register(card,key)
         bindProgram(card,p,w,h)
         if(showAnchor==null)showAnchor=card
@@ -1046,7 +1048,7 @@ class MainActivity : Activity() {
         if(program==null)return ""
         val display=if(wide)content.presentationArtwork[program.id] else null
         return when {
-            wide && key?.startsWith("next-")==true -> display?.poster?.ifBlank { null } ?: program.posterArt.ifBlank { program.art }
+            wide && key?.startsWith("next-")==true -> display?.backdrop?.ifBlank { null } ?: program.art.ifBlank { display?.poster?.ifBlank { null } ?: program.posterArt }
             wide && key=="feature" -> display?.backdrop?.ifBlank { null } ?: program.art
             else -> program.art
         }

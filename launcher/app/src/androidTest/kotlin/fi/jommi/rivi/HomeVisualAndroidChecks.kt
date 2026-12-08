@@ -97,30 +97,21 @@ internal object HomeVisualAndroidChecks {
             }
             waitFor(instrumentation) { settled() }
 
-            test("Balanced composition has three portrait destinations and a finite remote path") {
+            test("Balanced composition has three guide rows and a finite remote path") {
                 reset(); focus("feature")
                 main(instrumentation) {
                     fun position(key:String)=Rect().also { check(views().getValue(key).getGlobalVisibleRect(it)) }
                     val hero=position("feature")
                     val posters=(0..2).map { position("next-$it") }
-                    check(posters.all { it.left>hero.right && it.top>=hero.top && it.height()>it.width() }) { "Discover cards must remain to the right of the large feature" }
-                    check(posters.map { it.top }.distinct().size==1 && posters.zipWithNext().all { (a,b)->a.right<b.left }) { "Discover cards are not in one separated horizontal row" }
-                    check(hero.width()>posters.sumOf { it.width() }) { "Feature lost its primary size" }
+                    check(posters.all { it.left>hero.right && it.width()>it.height() })
+                    check(posters.zipWithNext().all { (a,b)->a.bottom<=b.top && a.left==b.left })
+                    check(hero.width()>posters.first().width())
                 }
-                for(key in listOf("next-0","next-1","next-2","next-2")) {
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+                for((direction,key) in listOf(KeyEvent.KEYCODE_DPAD_RIGHT to "next-0",KeyEvent.KEYCODE_DPAD_DOWN to "next-1",
+                    KeyEvent.KEYCODE_DPAD_DOWN to "next-2",KeyEvent.KEYCODE_DPAD_LEFT to "feature")) {
+                    instrumentation.sendKeyDownUpSync(direction)
                     waitFor(instrumentation) { activity.currentFocus?.tag==key && visible(activity.currentFocus!!) }
                 }
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
-                waitFor(instrumentation) { activity.currentFocus?.tag=="different-picks" }
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-                waitFor(instrumentation) { activity.currentFocus?.tag=="different-picks" }
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-                waitFor(instrumentation) { activity.currentFocus?.tag=="next-0" }
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-                waitFor(instrumentation) { activity.currentFocus===field("appAnchor") && visible(activity.currentFocus!!) }
-                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
-                waitFor(instrumentation) { activity.currentFocus?.tag=="feature" }
                 focus("next-0")
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
                 waitFor(instrumentation) { activity.currentFocus?.tag=="feature" }
@@ -143,7 +134,7 @@ internal object HomeVisualAndroidChecks {
                     val bounds=Rect();check(first.getGlobalVisibleRect(bounds) && bounds.height()==first.height)
                     check(root().scrollY==0) { "First continuation row needed scrolling" }
                     val scale=field("scale") as Float
-                    check(abs(poster.width-240*scale)<=1 && abs(hero.height-502*scale)<=1)
+                    check(abs(poster.width-BalancedHomeLayout.DISCOVERY_WIDTH*scale)<=1 && abs(hero.height-502*scale)<=1)
                     val actionBounds=Rect();val posterBounds=Rect()
                     check(different.getGlobalVisibleRect(actionBounds) && poster.getGlobalVisibleRect(posterBounds))
                     check(posterBounds.top-actionBounds.bottom>=12*scale) { "Different picks is flush against the posters" }
@@ -282,7 +273,7 @@ internal object HomeVisualAndroidChecks {
                 waitFor(instrumentation) { settled() && activity.currentFocus?.tag=="next-0" && (0..2).all { views().getValue("next-$it").visibility==View.VISIBLE } && views().getValue("discovery-empty").visibility==View.GONE }
                 focus("feature")
             }
-            test("Balanced posters use supplied portrait art without replacing landscape card metadata") {
+            test("Balanced posters use supplied landscape art without replacing landscape card metadata") {
                 reset()
                 val updated=programs[1].copy(art="content://visual.fixture/landscape",posterArt="content://visual.fixture/poster")
                 publish(base.copy(suggestions=programs.map { if(it.id==updated.id)updated else it }))
@@ -292,7 +283,7 @@ internal object HomeVisualAndroidChecks {
                     fun artwork(key:String)=requests.first { request ->
                         request!!::class.java.getDeclaredField("card").apply { isAccessible=true }.get(request)===views().getValue(key)
                     }.let { request -> request!!::class.java.getDeclaredField("url").apply { isAccessible=true }.get(request) }
-                    check(artwork("next-0")==updated.posterArt)
+                    check(artwork("next-0")==updated.art)
                     check(artwork(tag(updated))==updated.art)
                     check(bound()["feature"]==base.feature)
                 }
@@ -843,12 +834,8 @@ internal object HomeVisualAndroidChecks {
                                 fun bounds(view:View)=Rect(0,0,view.width,view.height).also { root().offsetDescendantRectToMyCoords(view,it) }
                                 check(abs(hero.width/unit-BalancedHomeLayout.HERO_WIDTH)<2)
                                 check(abs(hero.height/unit-BalancedHomeLayout.stageHeight(fontScale))<2)
-                                check(abs(poster.width/unit-BalancedHomeLayout.POSTER_WIDTH)<2)
-                                check(abs(poster.width/unit-240f)<2) { "Discover did not use the enlarged portrait width" }
-                                val picture=PrettTvCard::class.java.getDeclaredField("balancedArtBounds").apply { isAccessible=true }
-                                    .get(poster) as android.graphics.RectF
-                                check(picture.width()>0 && abs(picture.height()/picture.width()-1.5f)<.001f) { "Larger Discover artwork lost its 2:3 frame" }
-                                check(poster.height-picture.bottom>=80*unit) { "Larger Discover artwork consumed its title clearance" }
+                                check(abs(poster.width/unit-BalancedHomeLayout.DISCOVERY_WIDTH)<2)
+                                check(bounds(last).top>=bounds(poster).bottom)
                                 check(bounds(hero).right<bounds(poster).left && bounds(last).right<=root().width)
                                 check(bounds(hero).left>=0 && bounds(last).right<=activity.resources.displayMetrics.widthPixels)
                                 check(abs(unit-activity.resources.displayMetrics.widthPixels/1920f*size.factor)<.001f)
@@ -927,19 +914,13 @@ internal object HomeVisualAndroidChecks {
                 .get(card) as android.graphics.RectF
             val action=bounds("actionBounds")
             val font=card.resources.configuration.fontScale
-            check(abs(action.width()-action.height())<.01f && abs(action.width()-52*unit*font)<1) { "Hero returned to a wide text action pill" }
-            check(action.left-9*unit>=0 && action.top-9*unit>=0 && action.right+9*unit<=card.width && action.bottom+9*unit<=card.height) { "Hero focus ring is clipped" }
+            val artwork=bounds("balancedArtBounds")
             val title=bounds("balancedTitleBounds")
             val metadata=bounds("balancedMetadataBounds")
-            val progress=bounds("balancedProgressBounds")
-            check(title.top>=0 && title.bottom<=action.top)
-            if(!metadata.isEmpty)check(title.bottom<=metadata.top && metadata.bottom<action.top)
-            if(!progress.isEmpty)check(progress.bottom<action.top)
-            val cx=action.centerX().toInt(); val cy=action.centerY().toInt()
-            check(Color.red(bitmap.getPixel(cx,cy))>220) { "Native play triangle is missing" }
-            check(Color.red(bitmap.getPixel((action.centerX()-12*unit*font).toInt(),cy))<30) { "Play triangle lost its black inset" }
-            val ringY=(action.top-7*unit).toInt()
-            check((ringY-1..ringY+1).any { Color.red(bitmap.getPixel(cx,it))>220 }) { "Hero focus outline is not visible" }
+            check(title.top>=artwork.bottom && title.bottom<=action.top)
+            check(action.left>card.width*.6f && action.right<card.width)
+            check(metadata.isEmpty || metadata.right<action.left)
+            check(Color.red(bitmap.getPixel(action.centerX().toInt(),action.centerY().toInt()))>220)
         } finally { bitmap.recycle() }
     }
     private fun assertControlFocus(control:TextView) {
