@@ -463,7 +463,7 @@ class MainActivity : Activity() {
     }
     private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false }
     private fun row()=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; clipChildren=false; clipToPadding=false }
-    private fun round(color:Int,stroke:Int=0)=GradientDrawable().apply { setColor(color); cornerRadius=px(15).toFloat(); if(stroke!=0)setStroke(px(2),stroke) }
+    private fun round(color:Int,stroke:Int=0)=GradientDrawable().apply { setColor(color); cornerRadius=px(if(wide) BalancedHomeLayout.CARD_RADIUS else 15).toFloat(); if(stroke!=0)setStroke(px(2),stroke) }
     private fun register(v:View,key:String) { v.tag=key; v.id=View.generateViewId(); focusables[key]=v }
     private fun button(label:String,key:String,action:()->Unit):TextView=text(label,26).apply {
         isFocusable=true; isClickable=true; gravity=Gravity.CENTER; setPadding(px(17),0,px(17),0)
@@ -1032,7 +1032,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Open ${sportsDestination()?.label ?: "sports apps"}") { _,_ -> openSports(event) }.setNegativeButton("Close",null).showReadable()
     }
     private fun programCard(p:Program?,mode:PrettTvCard.Mode,key:String,w:Int,h:Int):PrettTvCard {
-        val corner=if(wide && mode in setOf(PrettTvCard.Mode.SPLIT_HERO,PrettTvCard.Mode.POSTER,PrettTvCard.Mode.CONTINUATION))2f else 15f
+        val corner=if(wide) BalancedHomeLayout.CARD_RADIUS.toFloat() else 15f
         val card=PrettTvCard(this,scale,mode,corner)
         register(card,key)
         bindProgram(card,p,w,h)
@@ -1201,7 +1201,7 @@ class MainActivity : Activity() {
         val byKey=apps.associateBy { it.key }
         return (arranged.favourites+arranged.rest).mapNotNull { byKey[it] }.distinctBy { it.key }
     }
-    private fun appCard(e:AppEntry,key:String,cornerRadius:Float=15f,library:Boolean=false):PrettTvCard=PrettTvCard(this,scale,if(library)PrettTvCard.Mode.LIBRARY else PrettTvCard.Mode.APP,cornerRadius).apply {
+    private fun appCard(e:AppEntry,key:String,cornerRadius:Float=if(wide) BalancedHomeLayout.CARD_RADIUS.toFloat() else 15f,library:Boolean=false):PrettTvCard=PrettTvCard(this,scale,if(library)PrettTvCard.Mode.LIBRARY else PrettTvCard.Mode.APP,cornerRadius).apply {
         title=e.label; contentDescription=e.label; logoBounds=e.logoBounds; art=if(library)e.libraryBitmap else e.bitmap; register(this,key)
         appCards.getOrPut(e.key){ArrayList()}.add(this)
         setOnClickListener { launch(e) }; setOnLongClickListener { appMenu(e,key); true }
@@ -1236,7 +1236,7 @@ class MainActivity : Activity() {
         scroll.setOnScrollChangeListener { _,_,_,_,_->updateRange() }
         scroll.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_->updateRange() }
         entries.forEachIndexed { i,e ->
-            val card=appCard(e,"favorite-${e.key}",36f)
+            val card=appCard(e,"favorite-${e.key}",if(wide) BalancedHomeLayout.CARD_RADIUS.toFloat() else 36f)
             val tile:View=if(wide)column().apply {
                 tag=card.tag
                 addView(card,LinearLayout.LayoutParams(-1,px(height)))

@@ -74,3 +74,7 @@ RBTV+ is a separate third-party application, not part of prettTV's MIT source or
 ## EarthCamTV — EarthCam, Inc.
 
 The optional [EarthCam idle handoff](docs/earthcam-idle.md) is independently written prettTV code that opens the separately installed official [EarthCamTV 3](https://www.earthcam.com/apps/) app. EarthCam retains its software, camera-content and trademark rights. Its APK, implementation, account data and stream URLs are not distributed in prettTV. The handoff does not purchase or bypass EarthCam subscriptions, alter its settings or imply endorsement.
+
+## Oswald
+
+Programme Guide titles use Oswald by the Oswald Project Authors, distributed under the SIL Open Font License 1.1. The bundled license is in launcher/app/src/main/assets/oswald-license.txt. Source: https://github.com/googlefonts/OswaldFont

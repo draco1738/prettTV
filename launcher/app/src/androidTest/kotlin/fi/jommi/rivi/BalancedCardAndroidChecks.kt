@@ -32,7 +32,7 @@ internal object BalancedCardAndroidChecks {
         PrettTvCard.Mode.CONTINUATION -> 586 to (128+ceil(100.0*(font-1f)).toInt())
         else -> error("Not a Balanced fixture: $mode")
     }
-    private fun fixture(context:Context,mode:PrettTvCard.Mode,font:Float=1f)=PrettTvCard(scaled(context,font),1f,mode).apply {
+    private fun fixture(context:Context,mode:PrettTvCard.Mode,font:Float=1f)=PrettTvCard(scaled(context,font),1f,mode,BalancedHomeLayout.CARD_RADIUS.toFloat()).apply {
         val (w,h)=dimensions(mode,font)
         isFocusableInTouchMode=true; quietMotion=false
         title="A Very Long Journey Home Across the Mountains and Beyond the Distant Horizon"
@@ -69,6 +69,8 @@ internal object BalancedCardAndroidChecks {
                         val card=fixture(context,PrettTvCard.Mode.POSTER,font).apply { art=image }
                         raster(card).recycle()
                         val before=bounds(card,"balancedArtBounds")
+                        val title=bounds(card,"balancedTitleBounds")
+                        check(abs(title.centerY()-card.height/2f)<1f) { "Discover title is off centre" }
                         check(card.requestFocus())
                         raster(card).recycle()
                         val after=bounds(card,"balancedArtBounds")

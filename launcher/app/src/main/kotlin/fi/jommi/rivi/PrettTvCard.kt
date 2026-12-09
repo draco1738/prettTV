@@ -69,7 +69,8 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
     private val feedbackBounds=RectF()
     private val metrics=Paint.FontMetrics()
     // Separate, cached text layout: the existing single-line modes retain their exact rendering.
-    private val guideTypeface=Typeface.create("sans-serif-condensed",Typeface.BOLD)
+    private val guideTypeface by lazy(LazyThreadSafetyMode.NONE) { resources.getFont(R.font.oswald) }
+    private val titleTypeface get() = if(mode==Mode.CONTINUATION) guideTypeface else mediumTypeface
     private val balancedTitlePaint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface=mediumTypeface }
     private var balancedTitleLayout:StaticLayout?=null
     private var balancedTitleValue:String?=null
@@ -136,7 +137,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
     private fun line(c:Canvas,value:String,x:Float,y:Float,size:Float,max:Float,color:Int=ivory,bold:Boolean=false,alpha:Float=1f) {
         if(value.isEmpty() || alpha<=0f)return
         text.color=color; text.alpha=(Color.alpha(color)*alpha).toInt(); text.textSize=s(size)*resources.configuration.fontScale
-        text.typeface=if(bold)mediumTypeface else regularTypeface
+        text.typeface=if(bold)titleTypeface else regularTypeface
         val bounded=max.coerceAtLeast(1f)
         val cached=textLines[textLineIndex++ % textLines.size]
         if(cached.value!=value || cached.size!=text.textSize || cached.width!=bounded || cached.bold!=bold) {
@@ -325,7 +326,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         c.save(); c.clipPath(shape); c.drawColor(Color.BLACK)
         when(mode) {
             Mode.SPLIT_HERO -> balancedArtBounds.set(0f,0f,w,(h-s(132f)*resources.configuration.fontScale).coerceAtLeast(h*.32f))
-            Mode.POSTER -> balancedArtBounds.set(w*(if(isFocused).42f else .70f),s(6f),w-s(5f),h-s(6f))
+            Mode.POSTER -> balancedArtBounds.set(w*(if(isFocused).42f else .70f),rect.top,rect.right,rect.bottom)
             else -> balancedArtBounds.set(0f,0f,minOf(s(190f),w*.4f),h)
         }
         c.save()
@@ -346,12 +347,13 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
                 val textWidth=(balancedArtBounds.left-2*inset).coerceAtLeast(1f)
                 val hasProvider=isFocused && sourceLabel.isNotBlank()
                 balancedTitlePaint.typeface=guideTypeface
-                val centre=h*(if(hasProvider).39f else .5f)
-                val titleHeight=h*(if(hasProvider).52f else .80f)
-                drawWrappedTitle(c,inset,(centre-titleHeight/2).coerceAtLeast(inset),textWidth,38f,titleHeight,false)
-                if(hasProvider)line(c,sourceLabel,inset,h-s(14f),23f,textWidth,muted)
-                paint.color=PrettTvColors.EDGE
-                c.drawRect(0f,h-s(2f),w,h,paint)
+                val providerHeight=if(hasProvider) prepareBalancedText(23f)+s(6f) else 0f
+                val titleSpace=(h-2*inset-providerHeight).coerceAtLeast(1f)
+                drawWrappedTitle(c,inset,inset,textWidth,43f,titleSpace,centered=true)
+                if(hasProvider) {
+                    prepareBalancedText(23f)
+                    line(c,sourceLabel,inset,balancedTitleBounds.bottom+s(6f)-metrics.ascent,23f,textWidth,muted)
+                }
             }
             Mode.CONTINUATION -> drawContinuation(c,w,h)
             else -> Unit
@@ -365,17 +367,15 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         }
         drawFeedback(c,w,h)
         c.restore()
-        if(mode==Mode.CONTINUATION || isFocused) {
-            val outlineFocused=isFocused
-            paint.style=Paint.Style.STROKE
-            paint.color=if(outlineFocused)ivory else PrettTvColors.EDGE
-            paint.strokeWidth=s(if(outlineFocused)2.4f else 1f)
-            c.drawRoundRect(rect,s(cornerRadius),s(cornerRadius),paint); paint.style=Paint.Style.FILL
-        }
+        paint.style=Paint.Style.STROKE
+        paint.color=if(isFocused) ivory else PrettTvColors.EDGE
+        paint.strokeWidth=s(if(isFocused) 2.4f else 1f)
+        c.drawRoundRect(rect,s(cornerRadius),s(cornerRadius),paint)
+        paint.style=Paint.Style.FILL
     }
     private fun prepareBalancedText(size:Float,bold:Boolean=false):Float {
         text.textSize=s(size)*resources.configuration.fontScale
-        text.typeface=if(bold)mediumTypeface else regularTypeface
+        text.typeface=if(bold)titleTypeface else regularTypeface
         text.getFontMetrics(metrics)
         return metrics.descent-metrics.ascent
     }
@@ -388,7 +388,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         val rowBottom=h-margin
         val rowTop=rowBottom-buttonSize
         balancedTitlePaint.typeface=guideTypeface
-        drawWrappedTitle(c,inset,footer+s(4f),w-2*inset,59f,
+        drawWrappedTitle(c,inset,footer+s(4f),w-2*inset,68f,
             (rowTop-footer-s(8f)).coerceAtLeast(1f),false)
         val metadata=listOf(sourceLabel,detail,secondaryDetail).filter(String::isNotBlank).distinct().joinToString(" · ")
         val label=when {
@@ -417,13 +417,13 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
     private fun drawContinuation(c:Canvas,w:Float,h:Float) {
         val x=balancedArtBounds.right+s(24f); val space=(w-x-s(22f)).coerceAtLeast(1f)
         val metadata=listOf(detail.ifBlank { sourceLabel },secondaryDetail).filter(String::isNotBlank).distinct().joinToString(" · ")
-        val titleH=prepareBalancedText(27f,true)
+        val titleH=prepareBalancedText(29f,true)
         val metadataH=if(metadata.isNotBlank())prepareBalancedText(22f) else 0f
         val blockH=titleH+(if(metadataH>0f)s(10f)+metadataH else 0f)+(if(validProgress())s(16f) else 0f)
         val top=(h-blockH)/2
-        prepareBalancedText(27f,true)
+        prepareBalancedText(29f,true)
         balancedTitleBounds.set(x,top,x+space,top+titleH)
-        line(c,title,x,top-metrics.ascent,27f,space,ivory,true)
+        line(c,title,x,top-metrics.ascent,29f,space,ivory,true)
         if(metadataH>0f) {
             prepareBalancedText(22f)
             balancedMetadataBounds.set(x,balancedTitleBounds.bottom+s(10f),x+space,balancedTitleBounds.bottom+s(10f)+metadataH)
@@ -441,13 +441,13 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             balancedProgressBounds.left+balancedProgressBounds.width()*progress,balancedProgressBounds.bottom,paint)
     }
     /** Android's line breaker handles words, scripts and final-line ellipsis, not a character chop. */
-    private fun drawWrappedTitle(c:Canvas,x:Float,y:Float,width:Float,size:Float,maxHeight:Float,bottomAligned:Boolean) {
-        val displayTitle=if(mode==Mode.SPLIT_HERO)title.uppercase(java.util.Locale.ROOT) else title
+    private fun drawWrappedTitle(c:Canvas,x:Float,y:Float,width:Float,size:Float,maxHeight:Float,centered:Boolean) {
         val boundedWidth=width.toInt().coerceAtLeast(1)
         val requestedSize=s(size)*resources.configuration.fontScale
         if(balancedTitleValue!=title || balancedTitleWidth!=boundedWidth || balancedTitleSize!=requestedSize || balancedTitleMaxHeight!=maxHeight) {
             balancedTitleValue=title; balancedTitleWidth=boundedWidth; balancedTitleSize=requestedSize; balancedTitleMaxHeight=maxHeight
             balancedTitlePaint.textSize=requestedSize; balancedTitlePaint.color=ivory
+            val displayTitle=if(mode==Mode.SPLIT_HERO)title.uppercase(java.util.Locale.ROOT) else title
             fun build()=StaticLayout.Builder.obtain(displayTitle,0,displayTitle.length,balancedTitlePaint,boundedWidth)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
                 .setLineSpacing(0f,if(mode==Mode.SPLIT_HERO)balancedTitlePaint.textSize*.99f/(balancedTitlePaint.descent()-balancedTitlePaint.ascent()) else 1f)
@@ -466,7 +466,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             balancedTitleLayout=layout
         }
         val layout=balancedTitleLayout ?: return
-        val top=if(bottomAligned)y-layout.height else y
+        val top=if(centered) y+(maxHeight-layout.height).coerceAtLeast(0f)/2 else y
         balancedTitleBounds.set(x,top,x+boundedWidth,top+layout.height)
         c.save(); c.translate(x,top); layout.draw(c); c.restore()
     }

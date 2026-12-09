@@ -4,6 +4,7 @@ import kotlin.math.ceil
 
 /** Reference dimensions for the Programme Guide split hero and fixed Discover rows. */
 internal object BalancedHomeLayout {
+    const val CARD_RADIUS = 12
     const val INSET=64
     const val WIDTH=1792
     const val HERO_WIDTH=1000
