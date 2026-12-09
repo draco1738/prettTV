@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -622,11 +621,11 @@ class DiscoveryActivity : Activity() {
     private fun row() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     private fun lp(height: Int) = LinearLayout.LayoutParams(-1, px(height))
     private fun rounded(color: Int, edge: Int = 0) = GradientDrawable().apply {
-        setColor(color); cornerRadius = px(18).toFloat(); if (edge != 0) setStroke(px(2), edge)
+        setColor(color); cornerRadius = px(BalancedHomeLayout.CARD_RADIUS).toFloat(); if (edge != 0) setStroke(px(2), edge)
     }
     private fun label(value: String, size: Int, color: Int = ink, bold: Boolean = false, lines: Int = 1) = TextView(this).apply {
         text = value; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_PX, px(size) * resources.configuration.fontScale)
-        typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+        typeface = resources.getFont(if (bold && size>=36) R.font.oswald else if (bold) R.font.barlow_semibold else R.font.barlow_regular)
         maxLines = lines; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_VERTICAL; includeFontPadding = false
     }
     private fun button(title: String, id: String, selected: Boolean = false, lines: Int = 1, action: () -> Unit): TextView =

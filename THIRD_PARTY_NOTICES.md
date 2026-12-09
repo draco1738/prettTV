@@ -78,3 +78,7 @@ The optional [EarthCam idle handoff](docs/earthcam-idle.md) is independently wri
 ## Oswald
 
 Programme Guide titles use Oswald by the Oswald Project Authors, distributed under the SIL Open Font License 1.1. The bundled license is in launcher/app/src/main/assets/oswald-license.txt. Source: https://github.com/googlefonts/OswaldFont
+
+## Barlow
+
+Navigation, labels and controls use Barlow by the Barlow Project Authors under the SIL Open Font License 1.1. The license is included in launcher/app/src/main/assets/barlow-license.txt. Source: https://github.com/jpt/barlow

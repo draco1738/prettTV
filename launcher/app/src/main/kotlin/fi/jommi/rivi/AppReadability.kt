@@ -50,6 +50,8 @@ internal object AppReadability {
         val dimensions = dimensions(dialog.context)
         resizeTree(root, dimensions, alreadySized.toSet(), skipCustom = true)
         dialog.listView?.let { list ->
+            list.divider = android.graphics.drawable.ColorDrawable(PrettTvColors.DIVIDER)
+            list.dividerHeight = dimensions.pixels(1)
             val adapter = list.adapter ?: return@let
             if (adapter is SizedListAdapter) {
                 adapter.dimensions = dimensions

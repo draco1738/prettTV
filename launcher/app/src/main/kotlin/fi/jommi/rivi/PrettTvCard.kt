@@ -17,10 +17,8 @@ import android.view.animation.DecelerateInterpolator
 
 /** Native still-art card. Remote/focus pattern adapted from Rivi by Jommi (MIT). */
 class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,private val cornerRadius:Float=15f):View(context) {
-    private companion object {
-        val regularTypeface:Typeface=Typeface.create("sans-serif",Typeface.NORMAL)
-        val mediumTypeface:Typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
-    }
+    private val regularTypeface=resources.getFont(R.font.barlow_regular)
+    private val mediumTypeface=resources.getFont(R.font.barlow_semibold)
     enum class Mode { HERO, SHOW, COMPACT, APP, LIBRARY, SPORT, SPLIT_HERO, POSTER, CONTINUATION }
     private val balancedMode get()=mode==Mode.SPLIT_HERO || mode==Mode.POSTER || mode==Mode.CONTINUATION
     /** Previewable alternative: one compositor scale, without repainting moving artwork. */
@@ -301,7 +299,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         drawFeedback(c,w,h)
         c.restore()
         paint.style=Paint.Style.STROKE
-        paint.color=if(isFocused && mode!=Mode.HERO)ivory else if(mode==Mode.LIBRARY)PrettTvColors.STRONG_EDGE else PrettTvColors.EDGE
+        paint.color=if(isFocused && mode!=Mode.HERO)ivory else PrettTvColors.EDGE
         paint.strokeWidth=s(if(isFocused && mode!=Mode.HERO)2.4f else 1f)
         if(!compact || isFocused)c.drawRoundRect(rect,s(cornerRadius),s(cornerRadius),paint)
         paint.style=Paint.Style.FILL
@@ -325,7 +323,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         balancedTitleBounds.setEmpty(); balancedMetadataBounds.setEmpty(); balancedProgressBounds.setEmpty(); actionBounds.setEmpty()
         c.save(); c.clipPath(shape); c.drawColor(Color.BLACK)
         when(mode) {
-            Mode.SPLIT_HERO -> balancedArtBounds.set(0f,0f,w,(h-s(132f)*resources.configuration.fontScale).coerceAtLeast(h*.32f))
+            Mode.SPLIT_HERO -> balancedArtBounds.set(0f,0f,w,(h-s(148f)*resources.configuration.fontScale).coerceAtLeast(h*.32f))
             Mode.POSTER -> balancedArtBounds.set(w*(if(isFocused).42f else .70f),rect.top,rect.right,rect.bottom)
             else -> balancedArtBounds.set(0f,0f,minOf(s(190f),w*.4f),h)
         }
@@ -368,9 +366,19 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         drawFeedback(c,w,h)
         c.restore()
         paint.style=Paint.Style.STROKE
-        paint.color=if(isFocused) ivory else PrettTvColors.EDGE
-        paint.strokeWidth=s(if(isFocused) 2.4f else 1f)
-        c.drawRoundRect(rect,s(cornerRadius),s(cornerRadius),paint)
+        if(isFocused) {
+            paint.color=ivory
+            paint.strokeWidth=s(2.4f)
+            c.drawRoundRect(rect,s(cornerRadius),s(cornerRadius),paint)
+        } else {
+            paint.color=PrettTvColors.EDGE
+            paint.strokeWidth=s(1f)
+            when(mode) {
+                Mode.POSTER -> c.drawLine(rect.left,rect.bottom,rect.right,rect.bottom,paint)
+                Mode.CONTINUATION -> c.drawLine(rect.right,rect.top+s(8f),rect.right,rect.bottom-s(8f),paint)
+                else -> Unit
+            }
+        }
         paint.style=Paint.Style.FILL
     }
     private fun prepareBalancedText(size:Float,bold:Boolean=false):Float {

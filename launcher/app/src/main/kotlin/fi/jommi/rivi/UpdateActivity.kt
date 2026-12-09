@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.net.Uri
@@ -40,7 +39,7 @@ class UpdateActivity : Activity() {
             setPadding(dp(42), dp(26), dp(42), dp(32))
             setBackgroundColor(PrettTvColors.BACKGROUND)
         }
-        page.addView(label("prettTV updates", 30f).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
+        page.addView(label("prettTV updates", 30f).apply { typeface = resources.getFont(R.font.oswald) })
         page.addView(label("Official releases · Your apps and settings stay in place", 17f, true))
         status = label("", 20f).apply { setPadding(0, dp(22), 0, dp(14)); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         page.addView(status)

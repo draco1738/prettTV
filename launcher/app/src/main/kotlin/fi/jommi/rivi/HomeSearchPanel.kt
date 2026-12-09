@@ -25,6 +25,9 @@ internal class HomeSearchPanel(activity:Activity,private val state:HomeSearchSta
     private val input=EditText(context).apply {
         tag="home-search-query";id=View.generateViewId();hint="App, show or movie";isSingleLine=true
         setTextColor(AppActionStyle.IVORY);setHintTextColor(AppActionStyle.MUTED);AppActionStyle.textSize(this,28,scale)
+        backgroundTintList=null
+        setBackgroundResource(R.drawable.oled_control)
+        setPadding(px(22),0,px(22),0)
         imeOptions=EditorInfo.IME_ACTION_SEARCH;setText(state.query)
         filters=arrayOf(android.text.InputFilter.LengthFilter(200))
     }
@@ -36,15 +39,19 @@ internal class HomeSearchPanel(activity:Activity,private val state:HomeSearchSta
     private var limit=60
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val page=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL;setPadding(px(80),px(48),px(80),px(48));setBackgroundColor(PrettTvColors.BACKGROUND) }
-        page.addView(TextView(context).apply { setText(R.string.home_search_title);setTextColor(AppActionStyle.IVORY);AppActionStyle.textSize(this,42,scale) })
+        val page=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL;setPadding(px(64),px(40),px(64),px(40));setBackgroundColor(PrettTvColors.BACKGROUND) }
+        page.addView(TextView(context).apply { setText(R.string.home_search_title);typeface=resources.getFont(R.font.oswald);setTextColor(AppActionStyle.IVORY);AppActionStyle.textSize(this,42,scale) })
         page.addView(TextView(context).apply {
             setText(R.string.home_search_scope)
             setTextColor(AppActionStyle.MUTED);AppActionStyle.textSize(this,23,scale)
         },LinearLayout.LayoutParams(-1,-2).apply { topMargin=px(8);bottomMargin=px(24) })
         val bar=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL }
         bar.addView(input,LinearLayout.LayoutParams(0,px(70),1f).apply { rightMargin=px(24) })
-        listOf(search,clear,back).forEach { bar.addView(it,LinearLayout.LayoutParams(px(180),px(70)).apply { leftMargin=px(10) }) }
+        listOf(search,clear,back).forEach { control ->
+            control.gravity=android.view.Gravity.CENTER
+            control.minWidth=px(138)
+            bar.addView(control,LinearLayout.LayoutParams(-2,px(70)).apply { leftMargin=px(10) })
+        }
         page.addView(bar)
         page.addView(status,LinearLayout.LayoutParams(-1,-2).apply { topMargin=px(22);bottomMargin=px(12) })
         page.addView(ScrollView(context).apply { tag="home-search-results";addView(results) },LinearLayout.LayoutParams(-1,0,1f))
@@ -75,7 +82,8 @@ internal class HomeSearchPanel(activity:Activity,private val state:HomeSearchSta
     private fun renderResults(restore:Boolean) {
         results.removeAllViews()
         val matches=if(state.query.isBlank())emptyList() else find(state.query)
-        status.text=when { state.query.isBlank()->"Enter a name to begin.";matches.isEmpty()->"No matches in your apps or loaded Home titles. Try a shorter name, or use voice search.";matches.size==1->"1 result";else->"${matches.size} results" }
+        status.visibility=if(state.query.isBlank()) View.GONE else View.VISIBLE
+        status.text=when { state.query.isBlank()->"";matches.isEmpty()->"No matches in your apps or loaded Home titles. Try a shorter name, or use voice search.";matches.size==1->"1 result";else->"${matches.size} results" }
         val buttons=ArrayList<Button>();var group=""
         matches.take(limit).forEach { item ->
             if(group!=item.group) {

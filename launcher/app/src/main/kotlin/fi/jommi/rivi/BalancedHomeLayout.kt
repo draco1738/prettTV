@@ -11,7 +11,7 @@ internal object BalancedHomeLayout {
     const val SPLIT_GAP=40
     const val DISCOVERY_WIDTH=752
     const val POSTER_COUNT=3
-    const val TOP_GAP=38
+    const val TOP_GAP=24
     const val DISCOVERY_ACTION_PADDING=16
     // Leave one reference pixel of slack for independently rounded Larger dimensions.
     const val HEADING_TOP_CLEARANCE=3
