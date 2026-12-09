@@ -8,7 +8,6 @@ import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -47,7 +46,7 @@ object AppActionPanel {
             text=label; setTextColor(AppActionStyle.IVORY)
             maxLines=2;ellipsize=TextUtils.TruncateAt.END
             AppActionStyle.textSize(this,30,scale)
-            typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            typeface=resources.getFont(R.font.oswald)
             setPadding(px(8),0,px(8),px(if(options.subtitle.isBlank())14 else 6))
         },LinearLayout.LayoutParams(-1,-2))
         if(options.subtitle.isNotBlank())column.addView(TextView(activity).apply {
@@ -145,20 +144,20 @@ internal object AppActionStyle {
         view.setTextSize(TypedValue.COMPLEX_UNIT_PX,size*scale*view.resources.configuration.fontScale)
     }
     fun surface(scale:Float)=GradientDrawable().apply {
-        setColor(SURFACE); cornerRadius=20*scale; setStroke((scale+.5f).toInt().coerceAtLeast(1),PrettTvColors.STRONG_EDGE)
+        setColor(SURFACE); cornerRadius=BalancedHomeLayout.CARD_RADIUS*scale; setStroke((scale+.5f).toInt().coerceAtLeast(1),PrettTvColors.STRONG_EDGE)
     }
     fun button(button:Button,scale:Float) {
         fun px(value:Int)=(value*scale+.5f).toInt().coerceAtLeast(1)
         button.apply {
             isAllCaps=false; gravity=Gravity.CENTER_VERTICAL or Gravity.START
-            typeface=Typeface.create("sans-serif",Typeface.NORMAL)
+            typeface=resources.getFont(R.font.barlow_semibold)
             textSize(this,23,scale); minimumWidth=0; minWidth=0
             minimumHeight=px(58); minHeight=px(58)
             setPadding(px(16),px(12),px(16),px(12))
             setTextColor(IVORY)
             background=StateListDrawable().apply {
                 fun fill(color:Int,focused:Boolean=false)=GradientDrawable().apply {
-                    setColor(color);cornerRadius=10*scale
+                    setColor(color);cornerRadius=BalancedHomeLayout.CARD_RADIUS*scale
                     if(focused)setStroke(px(2),PrettTvColors.FOCUS)
                 }
                 addState(intArrayOf(android.R.attr.state_focused),fill(SELECTED,true))

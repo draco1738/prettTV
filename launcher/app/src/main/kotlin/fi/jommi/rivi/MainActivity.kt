@@ -11,7 +11,6 @@ import android.content.*
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.*
@@ -444,13 +443,22 @@ class MainActivity : Activity() {
         Toast.makeText(this,if(discoverUndoUnavailable)"Previous picks are no longer available. Nothing restored."
             else if(undone==null)"Couldn't undo $label. Try again." else "Undone · $undone",Toast.LENGTH_SHORT).show()
     }
+    private fun navigationMark() = android.graphics.drawable.LayerDrawable(arrayOf(
+        GradientDrawable().apply { setColor(PrettTvColors.FOCUS); cornerRadius=px(2).toFloat() }
+    )).apply {
+        setLayerSize(0,px(26),px(3))
+        setLayerGravity(0,Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)
+        setLayerInsetBottom(0,px(3))
+    }
     private fun updateNavigation() {
         focusables.filterKeys { it.startsWith("nav-") }.forEach { (key,view)->
             (view as? TextView)?.apply {
                 val selected=key==navigationSelection
                 background=round(if(isFocused || selected)PrettTvColors.SELECTED else PrettTvColors.BACKGROUND,if(isFocused)PrettTvColors.FOCUS else 0)
-                setTextColor(ink)
-                paintFlags=if(selected)paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG else paintFlags and android.graphics.Paint.UNDERLINE_TEXT_FLAG.inv()
+                setTextColor(if(selected || isFocused) ink else muted)
+                isSelected=selected
+                if(selected && foreground==null) foreground=navigationMark()
+                else if(!selected) foreground=null
             }
         }
     }
@@ -458,12 +466,12 @@ class MainActivity : Activity() {
 
     private fun text(value:String,size:Int,color:Int=ink,bold:Boolean=false)=TextView(this).apply {
         text=value; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_PX,px(size)*resources.configuration.fontScale)
-        typeface=Typeface.create(if(bold)"sans-serif-medium" else "sans-serif",Typeface.NORMAL)
+        typeface=resources.getFont(if(bold) R.font.barlow_semibold else R.font.barlow_regular)
         maxLines=1; ellipsize=TextUtils.TruncateAt.END; gravity=Gravity.CENTER_VERTICAL; includeFontPadding=false
     }
     private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false }
     private fun row()=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; clipChildren=false; clipToPadding=false }
-    private fun round(color:Int,stroke:Int=0)=GradientDrawable().apply { setColor(color); cornerRadius=px(15).toFloat(); if(stroke!=0)setStroke(px(2),stroke) }
+    private fun round(color:Int,stroke:Int=0)=GradientDrawable().apply { setColor(color); cornerRadius=px(if(wide) BalancedHomeLayout.CARD_RADIUS else 15).toFloat(); if(stroke!=0)setStroke(px(2),stroke) }
     private fun register(v:View,key:String) { v.tag=key; v.id=View.generateViewId(); focusables[key]=v }
     private fun button(label:String,key:String,action:()->Unit):TextView=text(label,26).apply {
         isFocusable=true; isClickable=true; gravity=Gravity.CENTER; setPadding(px(17),0,px(17),0)
@@ -700,20 +708,21 @@ class MainActivity : Activity() {
         }
         side.addView(heading,LinearLayout.LayoutParams(-1,px(BalancedHomeLayout.headingHeight(balancedFont))))
         val shelf=FrameLayout(this).apply { clipChildren=false; clipToPadding=false }
-        val posters=row()
+        val posters=column()
         val next=balancedDiscovery()
+        val rowHeight=BalancedHomeLayout.guideRowHeight(balancedFont)
         repeat(BalancedHomeLayout.POSTER_COUNT) { i ->
-            posters.addView(programCard(next.getOrNull(i),PrettTvCard.Mode.POSTER,"next-$i",BalancedHomeLayout.POSTER_WIDTH,BalancedHomeLayout.posterHeight(balancedFont)),
-                LinearLayout.LayoutParams(px(BalancedHomeLayout.POSTER_WIDTH),px(BalancedHomeLayout.posterHeight(balancedFont))).apply { if(i<2)rightMargin=px(BalancedHomeLayout.POSTER_GAP) })
+            val card=programCard(next.getOrNull(i),PrettTvCard.Mode.POSTER,"next-$i",BalancedHomeLayout.DISCOVERY_WIDTH,rowHeight)
+            posters.addView(card,LinearLayout.LayoutParams(-1,px(rowHeight)))
         }
         shelf.addView(posters,FrameLayout.LayoutParams(-1,-1))
         val empty=button("No recommendations yet\nOpen your apps to explore","discovery-empty") { appAnchor?.requestFocusFromTouch() }.apply {
             maxLines=3; gravity=Gravity.CENTER; setPadding(px(24),px(24),px(24),px(24))
         }
         shelf.addView(empty,FrameLayout.LayoutParams(-1,-1))
-        side.addView(shelf,LinearLayout.LayoutParams(-1,px(BalancedHomeLayout.posterHeight(balancedFont))))
+        side.addView(shelf,LinearLayout.LayoutParams(-1,px(BalancedHomeLayout.shelfHeight(balancedFont))))
         upper.addView(side,LinearLayout.LayoutParams(px(BalancedHomeLayout.DISCOVERY_WIDTH),px(stageHeight)))
-        page.addView(upper); gap(24); buildApps(94); gap(24)
+        page.addView(upper); gap(18); buildApps(94); gap(16)
         updateBalancedDiscovery(next)
         buildContentRows()
     }
@@ -725,7 +734,7 @@ class MainActivity : Activity() {
         val focused=currentFocus
         val focusedProgram=if(focused in posters)boundPrograms[focused?.tag as? String]?.id else null
         posters.forEachIndexed { i,card ->
-            updateBoundProgram("next-$i",next.getOrNull(i),BalancedHomeLayout.POSTER_WIDTH,BalancedHomeLayout.posterHeight(balancedFont))
+            updateBoundProgram("next-$i",next.getOrNull(i),BalancedHomeLayout.DISCOVERY_WIDTH,BalancedHomeLayout.guideRowHeight(balancedFont))
             card.visibility=if(i<next.size)View.VISIBLE else View.INVISIBLE
         }
         val available=posters.take(next.size)
@@ -737,10 +746,10 @@ class MainActivity : Activity() {
         val entry=available.firstOrNull() ?: empty
         hero.nextFocusRightId=entry.id
         available.forEachIndexed { i,card ->
-            card.nextFocusLeftId=available.getOrNull(i-1)?.id ?: hero.id
-            card.nextFocusRightId=available.getOrNull(i+1)?.id ?: card.id
-            card.nextFocusUpId=different.id
-            card.nextFocusDownId=appAnchor?.id ?: hero.id
+            card.nextFocusLeftId=hero.id
+            card.nextFocusRightId=card.id
+            card.nextFocusUpId=available.getOrNull(i-1)?.id ?: different.id
+            card.nextFocusDownId=available.getOrNull(i+1)?.id ?: appAnchor?.id ?: hero.id
         }
         empty.nextFocusLeftId=hero.id; empty.nextFocusRightId=empty.id
         empty.nextFocusUpId=different.id; empty.nextFocusDownId=appAnchor?.id ?: hero.id
@@ -1031,7 +1040,8 @@ class MainActivity : Activity() {
             .setPositiveButton("Open ${sportsDestination()?.label ?: "sports apps"}") { _,_ -> openSports(event) }.setNegativeButton("Close",null).showReadable()
     }
     private fun programCard(p:Program?,mode:PrettTvCard.Mode,key:String,w:Int,h:Int):PrettTvCard {
-        val card=PrettTvCard(this,scale,mode)
+        val corner=if(wide) BalancedHomeLayout.CARD_RADIUS.toFloat() else 15f
+        val card=PrettTvCard(this,scale,mode,corner)
         register(card,key)
         bindProgram(card,p,w,h)
         if(showAnchor==null)showAnchor=card
@@ -1046,7 +1056,7 @@ class MainActivity : Activity() {
         if(program==null)return ""
         val display=if(wide)content.presentationArtwork[program.id] else null
         return when {
-            wide && key?.startsWith("next-")==true -> display?.poster?.ifBlank { null } ?: program.posterArt.ifBlank { program.art }
+            wide && key?.startsWith("next-")==true -> display?.backdrop?.ifBlank { null } ?: program.art.ifBlank { display?.poster?.ifBlank { null } ?: program.posterArt }
             wide && key=="feature" -> display?.backdrop?.ifBlank { null } ?: program.art
             else -> program.art
         }
@@ -1199,7 +1209,7 @@ class MainActivity : Activity() {
         val byKey=apps.associateBy { it.key }
         return (arranged.favourites+arranged.rest).mapNotNull { byKey[it] }.distinctBy { it.key }
     }
-    private fun appCard(e:AppEntry,key:String,cornerRadius:Float=15f,library:Boolean=false):PrettTvCard=PrettTvCard(this,scale,if(library)PrettTvCard.Mode.LIBRARY else PrettTvCard.Mode.APP,cornerRadius).apply {
+    private fun appCard(e:AppEntry,key:String,cornerRadius:Float=if(wide) BalancedHomeLayout.CARD_RADIUS.toFloat() else 15f,library:Boolean=false):PrettTvCard=PrettTvCard(this,scale,if(library)PrettTvCard.Mode.LIBRARY else PrettTvCard.Mode.APP,cornerRadius).apply {
         title=e.label; contentDescription=e.label; logoBounds=e.logoBounds; art=if(library)e.libraryBitmap else e.bitmap; register(this,key)
         appCards.getOrPut(e.key){ArrayList()}.add(this)
         setOnClickListener { launch(e) }; setOnLongClickListener { appMenu(e,key); true }
@@ -1234,7 +1244,7 @@ class MainActivity : Activity() {
         scroll.setOnScrollChangeListener { _,_,_,_,_->updateRange() }
         scroll.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_->updateRange() }
         entries.forEachIndexed { i,e ->
-            val card=appCard(e,"favorite-${e.key}",36f)
+            val card=appCard(e,"favorite-${e.key}",if(wide) BalancedHomeLayout.CARD_RADIUS.toFloat() else 36f)
             val tile:View=if(wide)column().apply {
                 tag=card.tag
                 addView(card,LinearLayout.LayoutParams(-1,px(height)))
@@ -1253,22 +1263,23 @@ class MainActivity : Activity() {
     }
     private fun buildAllApps() {
         page.addView(section("Library · All apps"))
-        val all=orderedApps(); val width=(inner-5*18)/6
+        val all=orderedApps(); val gutter=16; val width=(inner-5*gutter)/6
         all.chunked(6).forEach { entries ->
             val strip=row()
-            entries.forEachIndexed { i,e -> strip.addView(appCard(e,"app-${e.key}",library=true),LinearLayout.LayoutParams(px(width),px(154)).apply { if(i<5)rightMargin=px(18) }) }
+            entries.forEachIndexed { i,e -> strip.addView(appCard(e,"app-${e.key}",library=true),LinearLayout.LayoutParams(px(width),px(154)).apply { if(i<5)rightMargin=px(gutter) }) }
             page.addView(strip,LinearLayout.LayoutParams(-1,px(154)).apply { bottomMargin=px(20) }); constrainRow(strip)
         }
         all.firstOrNull()?.let { libraryAnchor=focusables["app-${it.key}"] }
+        page.addView(section("prettTV originals"))
         val originals=row()
         OriginalApp.entries.forEach { app ->
-            val card=PrettTvCard(this,scale,PrettTvCard.Mode.LIBRARY).apply {
+            val card=PrettTvCard(this,scale,PrettTvCard.Mode.LIBRARY,BalancedHomeLayout.CARD_RADIUS.toFloat()).apply {
                 title=app.label; art=originalAppArt[app]; contentDescription=app.label
                 register(this,"app-original-${app.route}")
                 setOnClickListener { safeStart(Intent(this@MainActivity,DiscoveryActivity::class.java)
                     .putExtra("originalApp",app.route),app.label) }
             }
-            originals.addView(card,LinearLayout.LayoutParams(px(width),px(154)).apply { rightMargin=px(18) })
+            originals.addView(card,LinearLayout.LayoutParams(px(width),px(154)).apply { rightMargin=px(gutter) })
             if(libraryAnchor==null)libraryAnchor=card
         }
         page.addView(originals,LinearLayout.LayoutParams(-1,px(154)).apply { bottomMargin=px(20) })

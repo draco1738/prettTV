@@ -17,10 +17,8 @@ import android.view.animation.DecelerateInterpolator
 
 /** Native still-art card. Remote/focus pattern adapted from Rivi by Jommi (MIT). */
 class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,private val cornerRadius:Float=15f):View(context) {
-    private companion object {
-        val regularTypeface:Typeface=Typeface.create("sans-serif",Typeface.NORMAL)
-        val mediumTypeface:Typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
-    }
+    private val regularTypeface=resources.getFont(R.font.barlow_regular)
+    private val mediumTypeface=resources.getFont(R.font.barlow_semibold)
     enum class Mode { HERO, SHOW, COMPACT, APP, LIBRARY, SPORT, SPLIT_HERO, POSTER, CONTINUATION }
     private val balancedMode get()=mode==Mode.SPLIT_HERO || mode==Mode.POSTER || mode==Mode.CONTINUATION
     /** Previewable alternative: one compositor scale, without repainting moving artwork. */
@@ -69,6 +67,8 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
     private val feedbackBounds=RectF()
     private val metrics=Paint.FontMetrics()
     // Separate, cached text layout: the existing single-line modes retain their exact rendering.
+    private val guideTypeface by lazy(LazyThreadSafetyMode.NONE) { resources.getFont(R.font.oswald) }
+    private val titleTypeface get() = if(mode==Mode.CONTINUATION) guideTypeface else mediumTypeface
     private val balancedTitlePaint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface=mediumTypeface }
     private var balancedTitleLayout:StaticLayout?=null
     private var balancedTitleValue:String?=null
@@ -79,7 +79,6 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
     private val balancedMetadataBounds=RectF()
     private val balancedProgressBounds=RectF()
     private val balancedArtBounds=RectF()
-    private val balancedArtShape=Path()
     private var shade:LinearGradient?=null
     private var leftShade:LinearGradient?=null
     private var focusAmount=0f
@@ -136,7 +135,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
     private fun line(c:Canvas,value:String,x:Float,y:Float,size:Float,max:Float,color:Int=ivory,bold:Boolean=false,alpha:Float=1f) {
         if(value.isEmpty() || alpha<=0f)return
         text.color=color; text.alpha=(Color.alpha(color)*alpha).toInt(); text.textSize=s(size)*resources.configuration.fontScale
-        text.typeface=if(bold)mediumTypeface else regularTypeface
+        text.typeface=if(bold)titleTypeface else regularTypeface
         val bounded=max.coerceAtLeast(1f)
         val cached=textLines[textLineIndex++ % textLines.size]
         if(cached.value!=value || cached.size!=text.textSize || cached.width!=bounded || cached.bold!=bold) {
@@ -300,7 +299,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         drawFeedback(c,w,h)
         c.restore()
         paint.style=Paint.Style.STROKE
-        paint.color=if(isFocused && mode!=Mode.HERO)ivory else if(mode==Mode.LIBRARY)PrettTvColors.STRONG_EDGE else PrettTvColors.EDGE
+        paint.color=if(isFocused && mode!=Mode.HERO)ivory else PrettTvColors.EDGE
         paint.strokeWidth=s(if(isFocused && mode!=Mode.HERO)2.4f else 1f)
         if(!compact || isFocused)c.drawRoundRect(rect,s(cornerRadius),s(cornerRadius),paint)
         paint.style=Paint.Style.FILL
@@ -323,13 +322,13 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         val w=width.toFloat(); val h=height.toFloat()
         balancedTitleBounds.setEmpty(); balancedMetadataBounds.setEmpty(); balancedProgressBounds.setEmpty(); actionBounds.setEmpty()
         c.save(); c.clipPath(shape); c.drawColor(Color.BLACK)
-        balancedArtBounds.set(0f,0f,if(mode==Mode.CONTINUATION)minOf(s(190f),w*.4f) else w,
-            if(mode==Mode.POSTER)minOf(w*1.5f,h) else h)
+        when(mode) {
+            Mode.SPLIT_HERO -> balancedArtBounds.set(0f,0f,w,(h-s(148f)*resources.configuration.fontScale).coerceAtLeast(h*.32f))
+            Mode.POSTER -> balancedArtBounds.set(w*(if(isFocused).42f else .70f),rect.top,rect.right,rect.bottom)
+            else -> balancedArtBounds.set(0f,0f,minOf(s(190f),w*.4f),h)
+        }
         c.save()
-        if(mode==Mode.POSTER) {
-            balancedArtShape.reset(); balancedArtShape.addRoundRect(balancedArtBounds,s(8f),s(8f),Path.Direction.CW)
-            c.clipPath(balancedArtShape)
-        } else c.clipRect(balancedArtBounds)
+        c.clipRect(balancedArtBounds)
         art?.takeUnless { it.isRecycled }?.let { image ->
             val ratio=BalancedHomeLayout.artworkScale(image.width,image.height,balancedArtBounds.width(),balancedArtBounds.height(),mode==Mode.POSTER)
             val dw=image.width*ratio; val dh=image.height*ratio
@@ -340,16 +339,19 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         }
         c.restore()
         when(mode) {
-            Mode.SPLIT_HERO -> {
-                paint.shader=leftShade; c.drawRect(rect,paint); paint.shader=shade; c.drawRect(rect,paint); paint.shader=null
-                drawSplitHero(c,w,h)
-            }
+            Mode.SPLIT_HERO -> drawGuideHero(c,w,h)
             Mode.POSTER -> {
-                paint.style=Paint.Style.STROKE; paint.strokeWidth=s(1f); paint.color=PrettTvColors.EDGE
-                feedbackBounds.set(balancedArtBounds); feedbackBounds.inset(s(3f),s(3f))
-                c.drawRoundRect(feedbackBounds,s(8f),s(8f),paint); paint.style=Paint.Style.FILL
-                val top=balancedArtBounds.bottom+s(16f)
-                drawWrappedTitle(c,s(4f),top,w-s(8f),25f,(h-top-s(4f)).coerceAtLeast(1f),false)
+                val inset=s(14f)
+                val textWidth=(balancedArtBounds.left-2*inset).coerceAtLeast(1f)
+                val hasProvider=isFocused && sourceLabel.isNotBlank()
+                balancedTitlePaint.typeface=guideTypeface
+                val providerHeight=if(hasProvider) prepareBalancedText(23f)+s(6f) else 0f
+                val titleSpace=(h-2*inset-providerHeight).coerceAtLeast(1f)
+                drawWrappedTitle(c,inset,inset,textWidth,43f,titleSpace,centered=true)
+                if(hasProvider) {
+                    prepareBalancedText(23f)
+                    line(c,sourceLabel,inset,balancedTitleBounds.bottom+s(6f)-metrics.ascent,23f,textWidth,muted)
+                }
             }
             Mode.CONTINUATION -> drawContinuation(c,w,h)
             else -> Unit
@@ -363,76 +365,73 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         }
         drawFeedback(c,w,h)
         c.restore()
-        if(mode!=Mode.POSTER || isFocused) {
-            val outlineFocused=isFocused && (mode!=Mode.SPLIT_HERO || action.isBlank())
-            paint.style=Paint.Style.STROKE
-            paint.color=if(outlineFocused)ivory else PrettTvColors.EDGE
-            paint.strokeWidth=s(if(outlineFocused)2.4f else 1f)
-            c.drawRoundRect(rect,s(cornerRadius),s(cornerRadius),paint); paint.style=Paint.Style.FILL
+        paint.style=Paint.Style.STROKE
+        if(isFocused) {
+            paint.color=ivory
+            paint.strokeWidth=s(2.4f)
+            c.drawRoundRect(rect,s(cornerRadius),s(cornerRadius),paint)
+        } else {
+            paint.color=PrettTvColors.EDGE
+            paint.strokeWidth=s(1f)
+            when(mode) {
+                Mode.POSTER -> c.drawLine(rect.left,rect.bottom,rect.right,rect.bottom,paint)
+                Mode.CONTINUATION -> c.drawLine(rect.right,rect.top+s(8f),rect.right,rect.bottom-s(8f),paint)
+                else -> Unit
+            }
         }
+        paint.style=Paint.Style.FILL
     }
     private fun prepareBalancedText(size:Float,bold:Boolean=false):Float {
         text.textSize=s(size)*resources.configuration.fontScale
-        text.typeface=if(bold)mediumTypeface else regularTypeface
+        text.typeface=if(bold)titleTypeface else regularTypeface
         text.getFontMetrics(metrics)
         return metrics.descent-metrics.ascent
     }
-    private fun drawSplitHero(c:Canvas,w:Float,h:Float) {
-        val inset=s(44f); val space=(w-2*inset).coerceAtLeast(1f); val copyWidth=minOf(s(650f),space)
+    private fun drawGuideHero(c:Canvas,w:Float,h:Float) {
+        val inset=s(12f)
         val font=resources.configuration.fontScale
-        val hasAction=action.isNotBlank(); val hasSource=sourceLabel.isNotBlank()
-        val buttonH=s(52f)*font
-        val buttonBottom=h-s(38f); val buttonTop=buttonBottom-if(hasAction || hasSource)buttonH else 0f
-        val metadata=listOf(detail,secondaryDetail).filter(String::isNotBlank).distinct().joinToString("  |  ")
-        var titleBottom=buttonTop
-        if(validProgress()) {
-            val trackTop=buttonTop-s(31f+4f)
-            balancedProgressBounds.set(inset,trackTop,inset+minOf(s(336f),copyWidth),trackTop+s(4f))
-            drawBalancedProgress(c)
-            titleBottom=trackTop-s(19f)
-        } else if(hasAction || hasSource)titleBottom-=s(24f)
+        val footer=balancedArtBounds.bottom
+        val buttonSize=s(40f)*font
+        val margin=s(14f)
+        val rowBottom=h-margin
+        val rowTop=rowBottom-buttonSize
+        balancedTitlePaint.typeface=guideTypeface
+        drawWrappedTitle(c,inset,footer+s(4f),w-2*inset,68f,
+            (rowTop-footer-s(8f)).coerceAtLeast(1f),false)
+        val metadata=listOf(sourceLabel,detail,secondaryDetail).filter(String::isNotBlank).distinct().joinToString(" · ")
+        val label=when {
+            action=="Resume" -> "Resume"
+            action.startsWith("Open ") -> "Open"
+            else -> action
+        }
+        prepareBalancedText(24f)
+        val labelWidth=text.measureText(label)
+        val actionRight=w-margin
+        val iconRight=actionRight-labelWidth-s(8f)
+        actionBounds.set(iconRight-buttonSize,rowTop,iconRight,rowBottom)
+        val baseline=actionBounds.centerY()-(metrics.ascent+metrics.descent)/2
         if(metadata.isNotBlank()) {
-            val metadataH=prepareBalancedText(25f)
-            balancedMetadataBounds.set(inset,titleBottom-metadataH,inset+copyWidth,titleBottom)
-            line(c,metadata,inset,balancedMetadataBounds.top-metrics.ascent,25f,copyWidth)
-            titleBottom=balancedMetadataBounds.top-s(23f)
-        } else if(validProgress())titleBottom-=s(4f)
-        // Keep multiword feature titles in the left-hand column, not stretched over the scene.
-        drawWrappedTitle(c,inset,titleBottom,minOf(s(520f),copyWidth),56f,(titleBottom-inset).coerceAtLeast(1f),true)
-        if(hasAction) {
-            // The whole hero is the action target. Keep its honest action in accessibility,
-            // but draw only a compact native play mark, never a service-name-sized pill.
-            actionBounds.set(inset,buttonTop,inset+buttonH,buttonBottom)
-            paint.color=Color.BLACK; c.drawRoundRect(actionBounds,s(12f),s(12f),paint)
-            paint.style=Paint.Style.STROKE; paint.strokeWidth=s(1f); paint.color=if(isFocused)ivory else PrettTvColors.STRONG_EDGE
-            c.drawRoundRect(actionBounds,s(12f),s(12f),paint)
-            if(isFocused) {
-                feedbackBounds.set(actionBounds); feedbackBounds.inset(-s(7f),-s(7f))
-                paint.color=ivory; paint.strokeWidth=s(3f); c.drawRoundRect(feedbackBounds,s(19f),s(19f),paint)
-            }
-            paint.style=Paint.Style.FILL
+            balancedMetadataBounds.set(inset,rowTop,actionBounds.left-margin,rowBottom)
+            line(c,metadata,inset,baseline,24f,balancedMetadataBounds.width(),muted)
+        }
+        if(label.isNotBlank()) {
             val cx=actionBounds.centerX(); val cy=actionBounds.centerY()
-            actionPlay.reset(); actionPlay.moveTo(cx-s(7f)*font,cy-s(11f)*font)
-            actionPlay.lineTo(cx-s(7f)*font,cy+s(11f)*font); actionPlay.lineTo(cx+s(11f)*font,cy)
-            actionPlay.close(); paint.color=ivory; c.drawPath(actionPlay,paint)
-        }
-        if(hasSource || hasAction) {
-            prepareBalancedText(26f)
-            val sourceX=if(hasAction)actionBounds.right+s(25f) else inset
-            val label=if(action=="Resume" && hasSource)"Resume · $sourceLabel" else if(hasAction)action else sourceLabel
-            line(c,label,sourceX,buttonTop+buttonH/2-(metrics.ascent+metrics.descent)/2,26f,w-inset-sourceX,ivory)
-        }
+            actionPlay.reset();actionPlay.moveTo(cx-s(7f),cy-s(10f))
+            actionPlay.lineTo(cx+s(9f),cy);actionPlay.lineTo(cx-s(7f),cy+s(10f));actionPlay.close()
+            paint.color=ivory;c.drawPath(actionPlay,paint)
+            line(c,label,iconRight+s(8f),baseline,24f,labelWidth+s(3f))
+        } else actionBounds.setEmpty()
     }
     private fun drawContinuation(c:Canvas,w:Float,h:Float) {
         val x=balancedArtBounds.right+s(24f); val space=(w-x-s(22f)).coerceAtLeast(1f)
         val metadata=listOf(detail.ifBlank { sourceLabel },secondaryDetail).filter(String::isNotBlank).distinct().joinToString(" · ")
-        val titleH=prepareBalancedText(27f,true)
+        val titleH=prepareBalancedText(29f,true)
         val metadataH=if(metadata.isNotBlank())prepareBalancedText(22f) else 0f
         val blockH=titleH+(if(metadataH>0f)s(10f)+metadataH else 0f)+(if(validProgress())s(16f) else 0f)
         val top=(h-blockH)/2
-        prepareBalancedText(27f,true)
+        prepareBalancedText(29f,true)
         balancedTitleBounds.set(x,top,x+space,top+titleH)
-        line(c,title,x,top-metrics.ascent,27f,space,ivory,true)
+        line(c,title,x,top-metrics.ascent,29f,space,ivory,true)
         if(metadataH>0f) {
             prepareBalancedText(22f)
             balancedMetadataBounds.set(x,balancedTitleBounds.bottom+s(10f),x+space,balancedTitleBounds.bottom+s(10f)+metadataH)
@@ -450,13 +449,14 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             balancedProgressBounds.left+balancedProgressBounds.width()*progress,balancedProgressBounds.bottom,paint)
     }
     /** Android's line breaker handles words, scripts and final-line ellipsis, not a character chop. */
-    private fun drawWrappedTitle(c:Canvas,x:Float,y:Float,width:Float,size:Float,maxHeight:Float,bottomAligned:Boolean) {
+    private fun drawWrappedTitle(c:Canvas,x:Float,y:Float,width:Float,size:Float,maxHeight:Float,centered:Boolean) {
         val boundedWidth=width.toInt().coerceAtLeast(1)
         val requestedSize=s(size)*resources.configuration.fontScale
         if(balancedTitleValue!=title || balancedTitleWidth!=boundedWidth || balancedTitleSize!=requestedSize || balancedTitleMaxHeight!=maxHeight) {
             balancedTitleValue=title; balancedTitleWidth=boundedWidth; balancedTitleSize=requestedSize; balancedTitleMaxHeight=maxHeight
             balancedTitlePaint.textSize=requestedSize; balancedTitlePaint.color=ivory
-            fun build()=StaticLayout.Builder.obtain(title,0,title.length,balancedTitlePaint,boundedWidth)
+            val displayTitle=if(mode==Mode.SPLIT_HERO)title.uppercase(java.util.Locale.ROOT) else title
+            fun build()=StaticLayout.Builder.obtain(displayTitle,0,displayTitle.length,balancedTitlePaint,boundedWidth)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
                 .setLineSpacing(0f,if(mode==Mode.SPLIT_HERO)balancedTitlePaint.textSize*.99f/(balancedTitlePaint.descent()-balancedTitlePaint.ascent()) else 1f)
                 // Builder defaults to simple line breaking, including on API 26.
@@ -474,7 +474,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             balancedTitleLayout=layout
         }
         val layout=balancedTitleLayout ?: return
-        val top=if(bottomAligned)y-layout.height else y
+        val top=if(centered) y+(maxHeight-layout.height).coerceAtLeast(0f)/2 else y
         balancedTitleBounds.set(x,top,x+boundedWidth,top+layout.height)
         c.save(); c.translate(x,top); layout.draw(c); c.restore()
     }

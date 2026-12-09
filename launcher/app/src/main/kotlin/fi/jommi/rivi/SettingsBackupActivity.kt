@@ -3,7 +3,6 @@ package fi.jommi.rivi
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -315,7 +314,7 @@ class SettingsBackupActivity:Activity() {
         setContentView(LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL;setBackgroundColor(PrettTvColors.BACKGROUND)
             setPadding(px(80),px(52),px(80),px(52))
-            addView(label(title,42).apply { typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL) },
+            addView(label(title,42).apply { typeface=resources.getFont(R.font.oswald) },
                 LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=px(34) })
             addView(columns,LinearLayout.LayoutParams(-1,0,1f))
         })

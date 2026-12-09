@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
@@ -27,14 +26,14 @@ internal object InputsPanel {
         }
         fun label(value:String,size:Int,color:Int)=TextView(activity).apply {
             text=value; setTextColor(color); AppActionStyle.textSize(this,size,scale)
-            typeface=Typeface.create("sans-serif",Typeface.NORMAL)
+            typeface=resources.getFont(R.font.oswald)
         }
-        column.addView(label("Inputs",30,AppActionStyle.IVORY),LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=px(18) })
+        column.addView(label("Inputs",38,AppActionStyle.IVORY),LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=px(18) })
         val row=LinearLayout(activity).apply { orientation=LinearLayout.HORIZONTAL; clipChildren=false; clipToPadding=false }
         val marks=listOf(mark(false),mark(true))
         var chosen:(()->Unit)?=null
         val cards=listOf("TV inputs" to onInputs,"Audio devices" to onAudio).mapIndexed { index,(name,action) ->
-            PrettTvCard(activity,scale,PrettTvCard.Mode.LIBRARY).apply {
+            PrettTvCard(activity,scale,PrettTvCard.Mode.LIBRARY,BalancedHomeLayout.CARD_RADIUS.toFloat()).apply {
                 title=name; art=marks[index]
                 contentDescription=if(index==0)"TV inputs. Choose an HDMI or television source."
                     else "Audio devices. Turn Bluetooth on or off and manage headphones and speakers."
@@ -48,8 +47,6 @@ internal object InputsPanel {
             card.nextFocusUpId=card.id; card.nextFocusDownId=card.id
         }
         column.addView(row,LinearLayout.LayoutParams(-1,-2))
-        column.addView(label("Choose a source or control Bluetooth.  •  Back to close",20,AppActionStyle.MUTED),
-            LinearLayout.LayoutParams(-1,-2).apply { topMargin=px(20) })
         panel.setContentView(column)
         panel.setCanceledOnTouchOutside(true)
         panel.setOnKeyListener { _,key,event -> key in AppActionStyle.CONFIRM_KEYS && event.repeatCount>0 }

@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -20,7 +19,7 @@ class WeatherHeaderView @JvmOverloads constructor(
     private fun px(value:Int)=(value*unit+.5f).toInt()
     private fun label(size:Int,color:Int)=TextView(context).apply {
         setTextColor(color);setTextSize(TypedValue.COMPLEX_UNIT_PX,px(size)*resources.configuration.fontScale)
-        typeface=Typeface.create("sans-serif",Typeface.NORMAL);includeFontPadding=false
+        typeface=resources.getFont(R.font.barlow_regular);includeFontPadding=false
         maxLines=1;ellipsize=TextUtils.TruncateAt.END;gravity=Gravity.CENTER_VERTICAL
         importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }

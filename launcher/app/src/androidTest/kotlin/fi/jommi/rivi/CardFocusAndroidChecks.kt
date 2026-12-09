@@ -297,7 +297,7 @@ internal object CardFocusAndroidChecks {
         PrettTvCard.Mode.APP -> 208 to 94
         PrettTvCard.Mode.SHOW, PrettTvCard.Mode.LIBRARY, PrettTvCard.Mode.SPORT -> 420 to 218
         PrettTvCard.Mode.SPLIT_HERO -> BalancedHomeLayout.HERO_WIDTH to BalancedHomeLayout.stageHeight(1f)
-        PrettTvCard.Mode.POSTER -> BalancedHomeLayout.POSTER_WIDTH to BalancedHomeLayout.posterHeight(1f)
+        PrettTvCard.Mode.POSTER -> BalancedHomeLayout.DISCOVERY_WIDTH to BalancedHomeLayout.guideRowHeight(1f)
         PrettTvCard.Mode.CONTINUATION -> 586 to 128
     }
     private fun isBalanced(mode:PrettTvCard.Mode)=mode in listOf(PrettTvCard.Mode.SPLIT_HERO,PrettTvCard.Mode.POSTER,PrettTvCard.Mode.CONTINUATION)

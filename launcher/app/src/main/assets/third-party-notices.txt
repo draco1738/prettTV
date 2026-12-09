@@ -60,3 +60,11 @@ Selected unmodified PNGs from [Homarr Labs Dashboard Icons](https://github.com/h
 ## RBTV+
 
 RBTV+ is a separate third-party application, not part of prettTV's MIT source or APK. Its installer is included in the default two-app installation bundle and attached to the release as requested. See docs/companion-apps.md for source, version, signature and SHA-256. No RBTV source code is copied into prettTV. Installed version 3.0.320 has no verified external game/channel interface; prettTV’s independently written, optional accessibility helper can navigate the visible RBTV catalog for a matching pair of teams and kickoff time; it leaves server choice to the user. No RBTV implementation or decompiled source is included.
+
+## Oswald
+
+Programme Guide titles use Oswald by the Oswald Project Authors, distributed under the SIL Open Font License 1.1. The bundled license is in launcher/app/src/main/assets/oswald-license.txt. Source: https://github.com/googlefonts/OswaldFont
+
+## Barlow
+
+Navigation, labels and controls use Barlow by the Barlow Project Authors under the SIL Open Font License 1.1. The license is included in launcher/app/src/main/assets/barlow-license.txt. Source: https://github.com/jpt/barlow

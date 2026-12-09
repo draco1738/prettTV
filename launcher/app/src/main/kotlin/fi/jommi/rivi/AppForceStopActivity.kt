@@ -5,7 +5,6 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -179,7 +178,7 @@ class AppForceStopActivity : Activity() {
         .setCustomTitle(TextView(this).apply {
             tag="force-stop-title"
             text=title;setTextColor(AppActionStyle.IVORY);AppActionStyle.textSize(this,30,scale)
-            typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            typeface=resources.getFont(R.font.oswald)
             setPadding(px(30),px(24),px(30),px(12))
         })
 
