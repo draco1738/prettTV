@@ -42,4 +42,27 @@ class ArtworkDiskCacheTest {
         cache.write(url,byteArrayOf(1,2))
         assertNull(cache.read(url))
     }
+
+    @Test fun twoLoadersShareOneBudgetAndKeepTheNewestFile() {
+        val dir=temporary.newFolder()
+        val first=ArtworkDiskCache(dir)
+        val second=ArtworkDiskCache(java.io.File(dir.path))
+        val bytes=ByteArray(5_000_000)
+        repeat(5) { index ->
+            (if(index%2==0)first else second).write("$url/$index",bytes)
+        }
+        assertTrue(dir.listFiles()!!.sumOf { it.length() } <= 24_000_000L)
+        assertEquals(bytes.size,second.read("$url/4")?.size)
+        assertNotNull(dir.listFiles()!!.firstOrNull { it.name.matches(Regex("[0-9a-f]{64}")) })
+    }
+
+    @Test fun replacingTheSameKeyDoesNotEvictOtherImagesOrCountDuplicates() {
+        val dir=temporary.newFolder()
+        val cache=ArtworkDiskCache(dir)
+        cache.write(url,byteArrayOf(1,2,3))
+        val image=ByteArray(3_000_000)
+        repeat(9) { cache.write("$url/new",image) }
+        assertArrayEquals(byteArrayOf(1,2,3),cache.read(url))
+        assertEquals(2,dir.listFiles()!!.size)
+    }
 }

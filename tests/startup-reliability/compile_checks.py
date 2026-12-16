@@ -36,11 +36,11 @@ def main():
     jvm_checks = "--jvm-checks" in sys.argv
     if jvm_checks:
         cp += [jar("junit-4.13.2.jar"), jar("hamcrest-core-1.3.jar")]
-    names = ["ContentRepository", "ContentModel", "ContentRefreshState", "ProgramFeedParser",
+    names = ["ContentRepository", "CatalogTransport", "CatalogPayload", "ContentModel", "ContentRefreshState", "ProgramFeedParser",
              "PresentationArtworkResolver", "TvmazeArtworkParser", "BalancedArtworkPolicy",
              "RecommendationPolicy", "CatalogSnapshot", "SharedFeedSnapshot", "OfflineSnapshotStore",
              "EpisodeCatalog", "SportsCatalog", "SportsModel", "PersonalizationStore", "PersonalizationPolicy",
-             "PlaybackHistory", "ProviderPlaybackPolicy", "ProgramPresentation", "SettingsBackupGuard"]
+             "PlaybackHistory", "ProviderPlaybackPolicy", "ViewingHistoryMode", "ProgramPresentation", "SettingsBackupGuard"]
     source = REPO / "launcher/app/src/main/kotlin/fi/jommi/rivi"
     sources = [source / f"{name}.kt" for name in names]
     sources += [REPO / "launcher/app/src/stability/kotlin/fi/jommi/rivi/CardFocusTestActivity.kt"]

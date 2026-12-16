@@ -3,6 +3,7 @@ package fi.jommi.rivi
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -50,6 +51,7 @@ class DiscoveryActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var repository: ContentRepository
     private lateinit var artwork: ArtworkLoader
+    private lateinit var artViewport: DiscoveryArtwork
     private lateinit var appRepository: AppRepository
     private lateinit var scroll: ScrollView
     private lateinit var page: LinearLayout
@@ -107,6 +109,7 @@ class DiscoveryActivity : Activity() {
         scale = AppReadability.referenceScale(this)
         appRepository = AppRepository(this)
         artwork = ArtworkLoader(this)
+        artViewport = DiscoveryArtwork(artwork)
         repository = ContentRepository(this, ::receive)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(ground))
         render(false)
@@ -165,6 +168,7 @@ class DiscoveryActivity : Activity() {
         lookupBusy = false
         cacheBusy = false
         repository.stop()
+        artViewport.clear()
         artwork.cancel()
         dialog?.dismiss()
         dialog = null
@@ -180,6 +184,16 @@ class DiscoveryActivity : Activity() {
         ui.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+            artwork.trimTo(0)
+        else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) artwork.trimTo(3 * 1024 * 1024)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() { super.onLowMemory(); artwork.trimTo(0) }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -248,6 +262,7 @@ class DiscoveryActivity : Activity() {
         pendingFocus = null
         val oldScroll = if (preserve && ::scroll.isInitialized) scroll.scrollY else 0
         val visualToken = ++renderGeneration
+        artViewport.clear()
         artwork.cancel()
         controls.clear()
         page = column().apply { setPadding(px(56), px(30), px(56), px(32)); setBackgroundColor(ground) }
@@ -269,6 +284,7 @@ class DiscoveryActivity : Activity() {
             "Choose the feeling. Reveal something worth watching."
             else "Follow a connection. Find your next story.", 26, muted), lp(44))
         if (app == OriginalApp.BLIND_PICK) renderBlind() else renderRabbit()
+        artViewport.observe(scroll)
         page.addView(label(if (home.offline) "Saved catalog · offline" else
             "Your app listings and public catalog data · availability can vary", 21, muted), lp(42))
         scroll.post {
@@ -317,7 +333,7 @@ class DiscoveryActivity : Activity() {
                         setOnClickListener { details(program) }
                     }
                     tile.addView(art, lp(230))
-                    artwork.load(program.art, px(520), px(230)) { if (active && art.isAttachedToWindow) art.art = it }
+                    artViewport.bind(art, program.art)
                     tile.addView(label(program.app, 25, muted), lp(40))
                     tile.addView(button("Open ${program.app}", "open-$index") { open(program) }, lp(60))
                 } else {
@@ -353,7 +369,7 @@ class DiscoveryActivity : Activity() {
             setOnClickListener { details(seed) }
         }
         seedPanel.addView(seedArt, LinearLayout.LayoutParams(px(530), px(250)).apply { rightMargin = px(30) })
-        artwork.load(seed.art, px(530), px(250)) { if (active && seedArt.isAttachedToWindow) seedArt.art = it }
+        artViewport.bind(seedArt, seed.art)
         val info = column()
         info.addView(label(seed.title, 38, bold = true, lines = 2), lp(94))
         info.addView(label(seed.genres.ifBlank { seed.detail }, 25, muted, lines = 2), lp(70))
@@ -392,7 +408,7 @@ class DiscoveryActivity : Activity() {
                 }
                 tile.addView(card, lp(230))
                 tile.addView(label(item.reason, 24, muted, lines = 2), lp(70))
-                artwork.load(item.program.art, px(570), px(230)) { if (active && card.isAttachedToWindow) card.art = it }
+                artViewport.bind(card, item.program.art)
                 strip.addView(tile, LinearLayout.LayoutParams(0, px(310), 1f).apply { if (index < group.lastIndex) rightMargin = px(20) })
             }
             if (group.size < 3) repeat(3 - group.size) { strip.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f)) }

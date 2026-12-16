@@ -38,7 +38,6 @@
     <string name="app_actions_return_hint">Back returns to the same card.</string>
     <string name="audio_devices_title">Audio</string>
     <string name="bluetooth_off_notice">Headphones and remotes</string>
-    <string name="bluetooth_connect_first">Turn Bluetooth on and connect an audio device first.</string>
     <string name="bluetooth_quick_on">Bluetooth on</string>
     <string name="bluetooth_quick_off">Bluetooth off</string>
     <string name="bluetooth_quick_working">Bluetooth …</string>
@@ -56,6 +55,8 @@
     <string name="bluetooth_settings_fallback">Open Remotes &amp; accessories in TV settings</string>
     <string name="bluetooth_settings_unavailable">Audio device settings are unavailable</string>
     <string name="first_aid_restart">Restart app</string>
+    <string name="first_aid_restart_browser">Restart browser</string>
+    <string name="first_aid_restore_cursor">Restore cursor</string>
     <string name="home_search_title">Search</string>
     <string name="home_search_scope">Search your apps and titles on Home.</string>
     <string name="title_actions_hide_description">Hide title from the hero and Continue watching on this TV</string>

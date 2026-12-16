@@ -12,8 +12,7 @@ import android.os.Looper
 import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import java.io.InterruptedIOException
 
 /** All queries and catalog work stay off the UI thread. Observers exist only while Home is visible. */
 class ContentRepository(private val context: Context, private val deliver: (HomeContent) -> Unit) {
@@ -40,8 +39,11 @@ class ContentRepository(private val context: Context, private val deliver: (Home
     // Only the UI thread owns the delivered snapshot; status changes never rebuild its rows.
     private var delivered=HomeContent()
     // The content worker is serial, so failures belong to this one attempt, including caught HTTP failures.
-    private var readingAttempt:RefreshAttempt?=null
-    private data class RefreshAttempt(val generation:Int,var failed:Boolean=false)
+    @Volatile private var readingAttempt:RefreshAttempt?=null
+    private class RefreshAttempt(val generation:Int,val current:()->Boolean) {
+        val transport=CatalogTransport()
+        var failed=false
+    }
     private var installed = emptySet<String>()
     private var hidden = emptySet<String>()
     private var discovery = true
@@ -112,6 +114,7 @@ class ContentRepository(private val context: Context, private val deliver: (Home
 
     fun stop() {
         active = false; generation++; pendingTeamsCallback=null; ui.removeCallbacks(refreshTask)
+        readingAttempt?.transport?.cancel()
         artworkPassPending=false; artworkResolver.cancel()
         statusTask?.let(ui::removeCallbacks); statusTask=null
         refreshState.cancel()
@@ -121,6 +124,7 @@ class ContentRepository(private val context: Context, private val deliver: (Home
     fun close() { stop(); thread.quitSafely() }
     fun refresh() { if (active && !SettingsBackupGuard.busy && !SettingsBackupGuard.recoveryRequired && settingsGeneration==SettingsBackupGuard.generation) {
         generation++; statusTask?.let(ui::removeCallbacks); statusTask=null
+        readingAttempt?.transport?.cancel()
         artworkResolver.cancel()
         refreshState.cancel()
         if(delivered.refreshing)deliverStatus()
@@ -150,7 +154,7 @@ class ContentRepository(private val context: Context, private val deliver: (Home
             fun current() = active && g == generation && settingsEpoch==SettingsBackupGuard.generation &&
                 !SettingsBackupGuard.busy && !SettingsBackupGuard.recoveryRequired && ViewingHistoryMode.read(context)==historyMode
             if(!current())return@post
-            val attempt=RefreshAttempt(g)
+            val attempt=RefreshAttempt(g,::current)
             readingAttempt=attempt
             var online:Boolean?=null
             try {
@@ -198,11 +202,11 @@ class ContentRepository(private val context: Context, private val deliver: (Home
             val previews = published.filterNot { it.watchingSource }
             // Select evidence before service inference, recommendation exclusion or hero selection.
             // Retained local titles need an installed, nonhidden destination, just like provider rows.
-            val providerWatching=ContentPolicy.clean(watching,excluded)
-            val historyInput=if(historyMode==ViewingHistoryMode.COMBINED)providerWatching else watching
-                .filter { it.title.isNotBlank() && it.packageName in available && it.packageName !in excluded }
-                .distinctBy { it.packageName+"|"+it.titleKey }.take(2000)
-            val selectedWatching=selectViewingHistory(playback,historyInput,historyMode,available,excluded,settingsEpoch)
+            val cachedFeeds=buildSet {
+                if(usablePublished==null)add("preview_program")
+                if(usableWatching==null)add("watch_next_program")
+            }
+            val selectedWatching=selectViewingHistory(playback,watching,historyMode,available,excluded,settingsEpoch,cachedFeeds)
             if(!current())return@post
             val inferenceWatching=if(historyMode==ViewingHistoryMode.COMBINED)watching else selectedWatching
             val services=(selectedServices ?: RecommendationPolicy.inferredServices(inferenceWatching)).intersect(available)
@@ -223,7 +227,7 @@ class ContentRepository(private val context: Context, private val deliver: (Home
                 // Older feedback records may contain only a canonical ID. Remember the exact
                 // source title before filtering it away so discovery experiences can hide copies.
                 personal.rememberDismissedTitles(watching+previews+catalogRows+catalogBrowse+releases,settingsEpoch)
-                val cleanWatching=if(historyMode==ViewingHistoryMode.COMBINED)providerWatching else selectedWatching
+                val cleanWatching=selectedWatching
                 val cleanReleases=ContentPolicy.clean(releases,excluded).filterNot { feedback.isDismissed(it) }
                 val rows=RecommendationPolicy.build(previews,catalogRows+catalogBrowse,catalogBrowse,cleanWatching,cleanReleases,services,priority,excluded,feedback=feedback)
                 val liveGames=if(useCatalog)SportsPolicy.upcoming(games,System.currentTimeMillis(),favoriteTeams) else emptyList()
@@ -279,7 +283,10 @@ class ContentRepository(private val context: Context, private val deliver: (Home
                 if(current()) { games=freshGames; publish() }
             }
             if(current()) {
-                val episodes=episodeCatalog.load(follows,System.currentTimeMillis(),online!=false) { current() }
+                // A depleted network budget must not turn unattempted episode checks into day-long failures.
+                val episodes=episodeCatalog.load(follows,System.currentTimeMillis(),online!=false && !attempt.transport.exhausted()) {
+                    current() && !attempt.transport.exhausted()
+                }
                 if(current()) { episodeSnapshot=episodes; publish() }
             }
             if(current() && pendingTeamsCallback!=null) {
@@ -292,7 +299,10 @@ class ContentRepository(private val context: Context, private val deliver: (Home
                 }
             }
             if(current()) {
-                snapshotStatus=if(offlineStore.save(OfflineSnapshot(lastShared,lastCatalog,games,sharedAt,catalogAt)))"saved" else "write unavailable"
+                val saved=CatalogWriteGate.commit(::current) {
+                    offlineStore.save(OfflineSnapshot(lastShared,lastCatalog,games,sharedAt,catalogAt))
+                }
+                snapshotStatus=if(saved)"saved" else "write unavailable"
                 completedRefreshes++; refreshError=if(attempt.failed)"Some sources unavailable" else "none"
             }
             // Finish normal feeds first: cold-cache catalog titles must join the one-shot pool,
@@ -307,10 +317,10 @@ class ContentRepository(private val context: Context, private val deliver: (Home
             } catch(e:Exception) {
                 attempt.failed=true
                 if(current())refreshError=e.javaClass.simpleName
-                android.util.Log.w("PrettTvCatalog","Refresh failed: ${e.javaClass.simpleName}")
+                if(current())android.util.Log.w("PrettTvCatalog","Refresh failed: ${e.javaClass.simpleName}")
             } finally {
                 // Recheck after a failure so a lost network is not mislabeled as a provider failure.
-                val finalNetwork=if(attempt.failed)networkAvailable() else online
+                val finalNetwork=if(attempt.failed && current())networkAvailable() else online
                 // Finish on the worker before posting UI work: a delayed main thread must not
                 // briefly show Updating for a request that already completed under the threshold.
                 val finished=refreshState.finish(g,attempt.failed,finalNetwork)
@@ -363,18 +373,18 @@ class ContentRepository(private val context: Context, private val deliver: (Home
 
     private fun catalog(seed: Seed): Program? {
         val file=File(dir,"${seed.id}.json")
-        var json: JSONObject? = try { if (file.exists() && file.length()<=500_000 && System.currentTimeMillis()-file.lastModified() in 0..OfflineSnapshot.MAX_AGE) JSONObject(file.readText()) else null } catch (_: Exception) { null }
+        var json = cachedCatalog(file,500_000) { CatalogPayload.show(it,seed.id) }
         if (json == null || json.optInt("pretttvArtVersion") != 2 || System.currentTimeMillis()-file.lastModified()>86_400_000L) {
             try {
-                val fresh=JSONObject(get("https://api.tvmaze.com/shows/${seed.id}", 250_000))
+                val fresh=CatalogPayload.show(get("https://api.tvmaze.com/shows/${seed.id}", 250_000),seed.id)
                 // Official episode stills supply photographic 16:9 scenes rather than title posters.
                 // These are artwork references for each show, never claims about a user's episode.
                 val episode=JSONObject(get("https://api.tvmaze.com/episodes/${seed.episode}",250_000))
                 fresh.put("pretttvLandscape",episode.optJSONObject("image")?.optString("original").orEmpty())
                 fresh.put("pretttvArtVersion",2)
-                AtomicPrivateFile.write(file,fresh.toString().toByteArray(Charsets.UTF_8),500_000)
+                saveCatalog(file,fresh,500_000)
                 json=fresh
-            } catch (_: Exception) { readingAttempt?.failed=true }
+            } catch (_: Exception) { sourceFailed() }
         }
         val j=json ?: return null
         catalogReadAt=maxOf(catalogReadAt,file.lastModified())
@@ -383,58 +393,54 @@ class ContentRepository(private val context: Context, private val deliver: (Home
 
     private fun cinemeta(type:String,catalog:String,extra:String):List<Program>? {
         val file=File(dir,"cinemeta-$type-$catalog-$extra.json")
-        var data=try { if(file.exists() && file.length()<=1_500_000 && System.currentTimeMillis()-file.lastModified() in 0..OfflineSnapshot.MAX_AGE)JSONObject(file.readText()) else null } catch(_:Exception) { null }
+        var data=cachedCatalog(file,1_500_000,CatalogPayload::cinemeta)
         if(data==null || System.currentTimeMillis()-file.lastModified()>21_600_000L) {
             try {
                 val suffix=if(extra.isBlank())"" else "/$extra"
-                val fresh=JSONObject(get("https://v3-cinemeta.strem.io/catalog/$type/$catalog$suffix.json",1_500_000))
-                AtomicPrivateFile.write(file,fresh.toString().toByteArray(Charsets.UTF_8),1_500_000); data=fresh
-            } catch(e:Exception) { readingAttempt?.failed=true; android.util.Log.w("PrettTvCatalog","$type/$catalog: ${e.javaClass.simpleName}: ${e.message}") }
+                val fresh=CatalogPayload.cinemeta(get("https://v3-cinemeta.strem.io/catalog/$type/$catalog$suffix.json",1_500_000))
+                saveCatalog(file,fresh,1_500_000); data=fresh
+            } catch(_:Exception) { sourceFailed() }
         }
         val rows=data?.optJSONArray("metas") ?: run { sourceFailed(); return null }
         catalogReadAt=maxOf(catalogReadAt,file.lastModified())
         return ProgramFeedParser.cinemeta(rows,type,catalog)
     }
 
-    private fun get(url:String,limit:Int):String = try {
-        val attempt=readingAttempt
-        if(attempt!=null && (!active || attempt.generation!=generation))throw java.io.InterruptedIOException("Refresh cancelled")
-        request(url,limit)
-    } catch(e:Exception) {
-        readingAttempt?.takeIf { active && it.generation==generation }?.failed=true
-        throw e
+    private fun cachedCatalog(file:File,limit:Int,parse:(String)->JSONObject):JSONObject? = try {
+        if(file.isFile && file.length() in 1..limit.toLong() && System.currentTimeMillis()-file.lastModified() in 0..OfflineSnapshot.MAX_AGE) {
+            parse(file.inputStream().use { it.readBytesCapped(limit) }.toString(Charsets.UTF_8))
+        } else null
+    } catch(_:Exception) { null }
+
+    private fun saveCatalog(file:File,data:JSONObject,limit:Long) {
+        val attempt=readingAttempt ?: throw InterruptedIOException("Refresh ended")
+        val bytes=data.toString().toByteArray(Charsets.UTF_8)
+        CatalogWriteGate.commit(attempt.current) { AtomicPrivateFile.write(file,bytes,limit) }
     }
 
-    private fun request(url: String, limit: Int): String {
-        stabilityInputs?.let { return it.request(url,limit) }
-        var address=URL(url)
-        repeat(4) {
-        if(address.protocol!="https" || address.userInfo!=null)throw java.io.IOException("Unsupported catalog address")
-        val con=address.openConnection() as HttpURLConnection
+    private fun get(url:String,limit:Int):String {
+        val attempt=readingAttempt ?: throw InterruptedIOException("Refresh ended")
+        if(!attempt.current())throw InterruptedIOException("Refresh cancelled")
         try {
-            con.connectTimeout=4000; con.readTimeout=4000; con.instanceFollowRedirects=false
-            con.setRequestProperty("User-Agent","prettTV/0.1.1")
-            val status=con.responseCode
-            if(status in listOf(301,302,303,307,308)) {
-                address=URL(address,con.getHeaderField("Location") ?: throw java.io.IOException("Missing redirect"))
-            } else {
-                if(status!=200)throw java.io.IOException("Catalog HTTP $status")
-                val bytes=con.inputStream.use { it.readBytesCapped(limit) }
-                return bytes.toString(Charsets.UTF_8)
-            }
-        } finally { con.disconnect() }
+            val value=stabilityInputs?.request?.invoke(url,limit) ?: attempt.transport.get(url,limit)
+            if(!attempt.current())throw InterruptedIOException("Refresh cancelled")
+            return value
+        } catch(e:Exception) {
+            sourceFailed()
+            throw e
         }
-        throw java.io.IOException("Too many catalog redirects")
     }
 
     private data class Seed(val id:Int,val pkg:String,val app:String,val episode:Int)
     companion object {
         /** Host-testable boundary: no provider progress can reach local-only consumers. */
         internal fun selectViewingHistory(history:PlaybackHistory,rows:List<Program>,mode:ViewingHistoryMode,
-            available:Set<String>,excluded:Set<String>,settingsEpoch:Long):List<Program> {
-            val merged=history.merge(rows,settingsEpoch,mode)
-            return if(mode==ViewingHistoryMode.COMBINED)merged
-                else ContentPolicy.clean(merged.filter { it.packageName in available },excluded)
+            available:Set<String>,excluded:Set<String>,settingsEpoch:Long,cachedFeeds:Set<String> = emptySet()):List<Program> {
+            // A stale provider clock may place a newly played episode beyond the display cap.
+            // Apply that cap only after ranking local and provider evidence together.
+            val candidates=ProviderPlaybackPolicy.candidates(rows,available,excluded)
+            val merged=history.merge(candidates,settingsEpoch,mode,cachedFeeds)
+            return ContentPolicy.clean(merged.filter { it.packageName in available },excluded)
         }
         private const val STREMIO="com.stremio.one"
         private val SEEDS=listOf(

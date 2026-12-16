@@ -36,7 +36,7 @@ internal class HomeSearchPanel(activity:Activity,private val state:HomeSearchSta
     private val search=button("Search") { submit() }
     private val clear=button("Clear") { input.setText("");state.query="";state.selectedKey=null;submit();input.requestFocus() }
     private val back=button("Back") { dismiss() }
-    private var limit=60
+    private var limit=SearchPage.SIZE
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         val page=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL;setPadding(px(64),px(40),px(64),px(40));setBackgroundColor(PrettTvColors.BACKGROUND) }
@@ -64,7 +64,7 @@ internal class HomeSearchPanel(activity:Activity,private val state:HomeSearchSta
         input.setOnEditorActionListener { _,action,event ->
             if(action==EditorInfo.IME_ACTION_SEARCH || event?.let { it.keyCode==android.view.KeyEvent.KEYCODE_ENTER && it.action==android.view.KeyEvent.ACTION_UP }==true) { submit();true } else false
         }
-        renderResults(false)
+        renderResults(true)
         setOnShowListener {
             val selected=results.findViewWithTag<View>("search-${state.selectedKey}")
             if(selected!=null)selected.requestFocus() else input.requestFocus()
@@ -75,13 +75,18 @@ internal class HomeSearchPanel(activity:Activity,private val state:HomeSearchSta
         id=View.generateViewId();text=label;AppActionStyle.button(this,scale);setOnClickListener { action() }
     }
     private fun submit() {
-        state.query=input.text.toString().trim();state.selectedKey=null;limit=60
+        state.query=input.text.toString().trim();state.selectedKey=null;limit=SearchPage.SIZE
         (context.getSystemService(Activity.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(input.windowToken,0)
         renderResults(false)
     }
     private fun renderResults(restore:Boolean) {
         results.removeAllViews()
         val matches=if(state.query.isBlank())emptyList() else find(state.query)
+        if(restore) {
+            val index=matches.indexOfFirst { it.key==state.selectedKey }
+            limit=SearchPage.limit(index)
+            if(index<0)state.selectedKey=null
+        }
         status.visibility=if(state.query.isBlank()) View.GONE else View.VISIBLE
         status.text=when { state.query.isBlank()->"";matches.isEmpty()->"No matches in your apps or loaded Home titles. Try a shorter name, or use voice search.";matches.size==1->"1 result";else->"${matches.size} results" }
         val buttons=ArrayList<Button>();var group=""
@@ -98,7 +103,7 @@ internal class HomeSearchPanel(activity:Activity,private val state:HomeSearchSta
         }
         if(matches.size>limit) {
             val b=button("More results") {
-                val firstNew=limit;limit+=60;renderResults(false)
+                val firstNew=limit;limit+=SearchPage.SIZE;renderResults(false)
                 matches.getOrNull(firstNew)?.let { results.findViewWithTag<View>("search-${it.key}")?.requestFocus() }
             };buttons+=b;results.addView(b)
         }
@@ -111,7 +116,11 @@ internal class HomeSearchPanel(activity:Activity,private val state:HomeSearchSta
             b.nextFocusUpId=buttons.getOrNull(i-1)?.id ?: input.id;b.nextFocusDownId=buttons.getOrNull(i+1)?.id ?: b.id
             b.nextFocusLeftId=b.id;b.nextFocusRightId=b.id
         }
-        if(restore)buttons.firstOrNull { it.tag=="search-${state.selectedKey}" }?.requestFocus()
     }
-    override fun dismiss() { state.query=input.text.toString().take(200);super.dismiss() }
+    override fun dismiss() {
+        val query=input.text.toString().take(200)
+        if(query!=state.query)state.selectedKey=null
+        state.query=query
+        super.dismiss()
+    }
 }

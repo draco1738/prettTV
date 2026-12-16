@@ -3,6 +3,9 @@ package fi.jommi.rivi
 import android.app.Activity
 import android.app.NotificationManager
 import android.annotation.SuppressLint
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -18,6 +21,22 @@ class BluetoothControlActivity:Activity() {
     private lateinit var controls:BluetoothControlView
     private var requestingMessages=false
     private var messagesDenied=false
+    private var audioManager:AudioManager?=null
+    private val refreshDevices=Runnable {
+        if(!isFinishing && !BluetoothControlSession.busy)
+            BluetoothControlSession.start(this,includeAudio=true)
+    }
+    private val devices=object:AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added:Array<out AudioDeviceInfo>)=refresh(added)
+        override fun onAudioDevicesRemoved(removed:Array<out AudioDeviceInfo>)=refresh(removed)
+        private fun refresh(changed:Array<out AudioDeviceInfo>) {
+            // Registration reports all initial ports. The onStart read and each active operation
+            // already finish with a fresh inventory, so avoid launching another shell session.
+            if(audioManager==null || BluetoothControlSession.busy || changed.none { it.isSink })return
+            controls.removeCallbacks(refreshDevices)
+            controls.postDelayed(refreshDevices,350)
+        }
+    }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
@@ -96,8 +115,13 @@ class BluetoothControlActivity:Activity() {
                 }
             }
         }
+        audioManager=getSystemService(AudioManager::class.java)
+        try { audioManager?.registerAudioDeviceCallback(devices,null) } catch(_:RuntimeException) { audioManager=null }
     }
     override fun onStop() {
+        audioManager?.unregisterAudioDeviceCallback(devices)
+        audioManager=null
+        controls.removeCallbacks(refreshDevices)
         BluetoothControlSession.cancel(this);BluetoothControlSession.unlisten(this)
         super.onStop()
     }
@@ -134,8 +158,9 @@ internal class BluetoothControlView(context:android.content.Context,private val 
     private val outputButtons=listOf(TvAudioOutput.SPEAKERS,TvAudioOutput.HDMI_ARC,TvAudioOutput.BLUETOOTH).associateWith { target ->
         action("audio-output-${target.name.lowercase()}",target.label) {
             if(!state.working) {
-                if(target==TvAudioOutput.BLUETOOTH && state.enabled!=true) {
-                    feedback.setText(R.string.bluetooth_connect_first)
+                val choice=AudioOutputChoice.describe(target,state.audio,state.enabled,false)
+                if(!choice.canSelect) {
+                    feedback.text=choice.detail
                     feedback.visibility=VISIBLE
                 } else changeOutput(target)
             }
@@ -224,6 +249,8 @@ internal class BluetoothControlView(context:android.content.Context,private val 
         for((target,button) in outputButtons) {
             val choice=AudioOutputChoice.describe(target,value.audio,value.enabled,value.working)
             button.isSelected=choice.selected
+            // Keep fixed D-pad links and focus stable if a cable or headset is disconnected.
+            button.alpha=if(value.working || choice.canSelect || choice.selected)1f else .72f
             button.contentDescription="${target.label}. ${choice.detail}."
             val copy=android.text.SpannableString("${target.label}\n${choice.detail}")
             val start=target.label.length+1

@@ -10,6 +10,8 @@ class BluetoothControlEngineTest {
         var uid="2000";var serial="fixture-tv";var fingerprint="vendor/tv:14/release";var user="0"
         var ignoreWrite=false;var reply="";var dumpOverride:String?=null
         var manufacturer="Other";var feature=true;var output="4";var routeMode=4;var routeDevice="bt_a2dp(80)"
+        var connected:Set<TvAudioOutput>?=TvAudioOutput.entries.toSet()
+        var inventory:(()->Set<TvAudioOutput>?)?=null
         var ignoreOutputWrite=false;var routeReply="";var audioOverride:String?=null;var remembered:Int?=null
         var rememberWrites=0;var pauses=0
         var before:((String)->Unit)?=null
@@ -65,7 +67,75 @@ class BluetoothControlEngineTest {
         """.trimIndent()
     }
     private fun engine(tv:Tv,cancelled:()->Boolean={false},allowed:()->Boolean={true},mutation:()->Unit={})=
-        BluetoothControlEngine(identity,0,tv,cancelled,allowed,mutation,{ tv.pauses++ },{ tv.remembered },{ tv.rememberWrites++;tv.remembered=it })
+        BluetoothControlEngine(identity,0,tv,cancelled,allowed,mutation,{ tv.pauses++ },{ tv.remembered },{ tv.rememberWrites++;tv.remembered=it },
+            { tv.inventory?.invoke() ?: tv.connected })
+    @Test fun inactiveTclSpeakerCanBeSelectedWhenAndroidEnumeratesTheBuiltInSink() {
+        val tv=Tv().apply {
+            manufacturer="TCL"
+            connected=setOf(TvAudioOutput.SPEAKERS,TvAudioOutput.BLUETOOTH)
+            before={ command -> if(command=="dumpsys audio")audioOverride=audio(routeMode,routeDevice)
+                .replace("Speaker: AudioDeviceAttributes: role:output type:speaker addr:tcl:","Speaker: null")
+                .replace("Arc: AudioDeviceAttributes: role:output type:hdmi_arc addr:tcl:","Arc: null") }
+        }
+        val report=engine(tv).inspectAudio()
+        assertEquals("Bluetooth audio",report.output)
+        assertEquals(tv.connected,report.inventory?.selectable)
+        assertTrue(tv.routeWrites().isEmpty())
+        assertEquals("TV speakers selected.",engine(tv).selectOutput(TvAudioOutput.SPEAKERS).message)
+        assertEquals(listOf(TvAudioOutput.SPEAKERS.command),tv.routeWrites())
+        assertTrue(tv.on && tv.writes().isEmpty())
+        assertFalse(tv.commands.any { it.contains("volume") || it.contains("delay") })
+    }
+    @Test fun aPreviouslyKnownDescriptorCannotProveAConnectedSink() {
+        for(target in TvAudioOutput.entries)for(ports in listOf(null,emptySet(),TvAudioOutput.entries.toSet()-target)) {
+            val tv=Tv().apply { manufacturer="TCL";connected=ports;output=if(target==TvAudioOutput.BLUETOOTH)"2" else "4" }
+            val result=engine(tv).selectOutput(target)
+            assertFalse(result.changed)
+            assertTrue(tv.routeWrites().isEmpty() && tv.writes().isEmpty())
+            assertFalse(target in engine(tv).inspectAudio().inventory!!.selectable)
+        }
+    }
+    @Test fun disconnectedReportedRouteIsNotPresentedAsSelected() {
+        val tv=Tv().apply { manufacturer="TCL";connected=setOf(TvAudioOutput.SPEAKERS) }
+        val audio=engine(tv).inspectAudio()
+        assertEquals(AudioOutputReport().output,audio.output)
+        assertEquals(setOf(TvAudioOutput.SPEAKERS),audio.inventory?.selectable)
+    }
+    @Test fun disconnectedDuringDispatchIsCheckedBothBeforeAndAfterTheWrite() {
+        val target=TvAudioOutput.HDMI_ARC
+        val early=Tv().apply { manufacturer="TCL" }
+        val refused=engine(early,mutation={early.connected=emptySet()}).selectOutput(target)
+        assertFalse(refused.changed);assertTrue(early.routeWrites().isEmpty())
+        val late=Tv().apply { manufacturer="TCL";before={ if(it==target.command)connected=emptySet() } }
+        val incomplete=engine(late).selectOutput(target)
+        assertTrue(incomplete.changed);assertTrue(incomplete.message.contains("did not confirm"))
+        assertEquals(listOf(target.command),late.routeWrites())
+    }
+    @Test fun aNewerPanelReadCanInvalidateAnEarlierVerifiedSuccess() {
+        val tv=Tv().apply { manufacturer="TCL" }
+        val result=engine(tv).selectOutput(TvAudioOutput.HDMI_ARC)
+        assertEquals(result.message,result.panelMessage(engine(tv).inspectAudio()))
+        tv.connected=setOf(TvAudioOutput.SPEAKERS)
+        assertFalse(result.panelMessage(engine(tv).inspectAudio()).contains("selected"))
+        assertFalse(result.panelMessage(null).contains("selected"))
+    }
+    @Test fun radioOnDoesNotRouteToDisconnectedOrPairedOnlyHeadphones() {
+        val tv=Tv().apply { manufacturer="TCL";on=false;remembered=4;output="2";connected=setOf(TvAudioOutput.SPEAKERS) }
+        val result=engine(tv).execute(true)
+        assertTrue(tv.on);assertEquals(true,result.enabled);assertEquals(4,tv.remembered)
+        assertTrue(tv.routeWrites().isEmpty());assertTrue(result.message.contains("Connect headphones"))
+        assertEquals(8,tv.pauses)
+    }
+    @Test fun radioRestoresVerifiedHeadphonesAfterDelayedReconnect() {
+        val tv=Tv().apply {
+            manufacturer="TCL";on=false;remembered=4;output="2"
+            inventory={ if(pauses<2)setOf(TvAudioOutput.SPEAKERS) else TvAudioOutput.entries.toSet() }
+        }
+        val result=engine(tv).execute(true)
+        assertEquals("Bluetooth is on. Bluetooth audio selected.",result.message)
+        assertEquals(2,tv.pauses);assertNull(tv.remembered)
+        assertEquals(listOf(TvAudioOutput.BLUETOOTH.command),tv.routeWrites())
+    }
     @Test fun explicitMediaChoicesVerifyEachRouteWithoutChangingRadioOrVolume() {
         for(target in TvAudioOutput.entries) {
             val tv=Tv().apply { manufacturer="TCL";output=if(target==TvAudioOutput.BLUETOOTH)"2" else "4";remembered=4 }

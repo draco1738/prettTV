@@ -16,6 +16,8 @@ import android.widget.TextView
 /** Read-only checks on entry. Repair requires a separate, explicit confirmation. */
 class AppFirstAidActivity:Activity() {
     private var target=""
+    private val browserEntry get()=BrowserRecoveryPolicy.isBrowserEntry(target)
+    private val restartTarget get()=if(browserEntry)BrowserRecoveryPolicy.PACKAGE else target
     private lateinit var checks:AppFirstAidView
     private var pendingAudio=false
     override fun onCreate(state:Bundle?) {
@@ -23,20 +25,26 @@ class AppFirstAidActivity:Activity() {
         window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         target=intent.getStringExtra(AppForceStopActivity.EXTRA_PACKAGE).orEmpty()
         val label=runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(target,0)).toString().filterNot(Char::isISOControl).take(100) }.getOrDefault("App")
-        checks=AppFirstAidView(this,label,{ refresh() },{
-            if(!BluetoothControlSession.busy && AppForceStopSession.canOffer(this,target))
-                startActivity(Intent(this,AppForceStopActivity::class.java).putExtra(AppForceStopActivity.EXTRA_PACKAGE,target).putExtra(AppForceStopActivity.EXTRA_REOPEN,true))
-        },{ startActivity(Intent(this,BluetoothControlActivity::class.java)) },{
+        checks=AppFirstAidView(this,label,{ refresh() },{ requestRepair(false) },
+            { startActivity(Intent(this,BluetoothControlActivity::class.java)) },{
             openSettings(Intent(Settings.ACTION_WIFI_SETTINGS))
-        },{ openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$target"))) },{ finish() })
+        },{ openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$target"))) },{ finish() },
+            restoreCursor=if(browserEntry) ({ requestRepair(true) }) else null)
         setContentView(checks)
+    }
+    private fun requestRepair(restoreCursor:Boolean) {
+        if(!hasWindowFocus() || isFinishing || isDestroyed || (restoreCursor && !browserEntry))return
+        if(!restoreCursor && (BluetoothControlSession.busy || !AppForceStopSession.canOffer(this,restartTarget)))return
+        startActivity(Intent(this,AppForceStopActivity::class.java)
+            .putExtra(AppForceStopActivity.EXTRA_PACKAGE,restartTarget)
+            .putExtra(if(restoreCursor)AppForceStopActivity.EXTRA_RESTORE_CURSOR else AppForceStopActivity.EXTRA_REOPEN,true))
     }
     override fun onResume() {
         super.onResume()
         BluetoothControlSession.listen(this) { state ->
             if(!state.working && pendingAudio) { pendingAudio=false;refresh();return@listen }
             checks.bindAudio(state)
-            checks.allowRestart(!state.working && !BluetoothControlSession.busy && AppForceStopSession.canOffer(this,target))
+            checks.allowRestart(!state.working && !BluetoothControlSession.busy && AppForceStopSession.canOffer(this,restartTarget))
         }
         refresh()
     }
@@ -77,7 +85,8 @@ internal object NetworkHealth {
 
 @android.annotation.SuppressLint("ViewConstructor")
 internal class AppFirstAidView(context:android.content.Context,label:String,refresh:()->Unit,restart:()->Unit,
-    audio:()->Unit,network:()->Unit,appInfo:()->Unit,close:()->Unit):LinearLayout(context) {
+    audio:()->Unit,network:()->Unit,appInfo:()->Unit,close:()->Unit,restoreCursor:(()->Unit)?=null):LinearLayout(context) {
+    private val browser=restoreCursor!=null
     private val scale=AppReadability.referenceScale(context)
     private fun px(n:Int)=(n*scale+.5f).toInt().coerceAtLeast(1)
     private fun text(value:String,size:Int,color:Int=AppActionStyle.IVORY)=TextView(context).apply {
@@ -88,7 +97,9 @@ internal class AppFirstAidView(context:android.content.Context,label:String,refr
     private val radioStatus=text("Checking Bluetooth…",23,AppActionStyle.MUTED)
     private var canRestart=false
     private val restartButton=Button(context).apply {
-        tag="first-aid-restart";id=View.generateViewId();setText(R.string.first_aid_restart);AppActionStyle.button(this,scale)
+        tag="first-aid-restart";id=View.generateViewId()
+        setText(if(browser)R.string.first_aid_restart_browser else R.string.first_aid_restart)
+        AppActionStyle.button(this,scale)
         setOnClickListener { if(canRestart)restart() }
     }
     init {
@@ -114,8 +125,14 @@ internal class AppFirstAidView(context:android.content.Context,label:String,refr
             buttons+=b;actions.addView(b,LayoutParams(-1,-2).apply { bottomMargin=px(8) })
         }
         action("Check again",refresh)
+        if(restoreCursor!=null) {
+            action(context.getString(R.string.first_aid_restore_cursor),restoreCursor)
+            buttons.last().tag="first-aid-restore-cursor"
+        }
         buttons+=restartButton;actions.addView(restartButton,LayoutParams(-1,-2).apply { bottomMargin=px(8) })
-        actions.addView(text("Restart closes and reopens this app. Login and saved data stay intact.",21,AppActionStyle.MUTED),LayoutParams(-1,-2).apply { bottomMargin=px(22) })
+        val hint=if(browser)"These actions affect TV Bro and its tabs. Restore cursor reopens its window. Restart stops the browser first. Both keep saved data."
+            else "Restart closes and reopens this app. Login and saved data stay intact."
+        actions.addView(text(hint,21,AppActionStyle.MUTED),LayoutParams(-1,-2).apply { bottomMargin=px(22) })
         action("Audio devices",audio);action("Network settings",network);action("App info",appInfo);action("Back",close)
         body.addView(ScrollView(context).apply { addView(actions) },LayoutParams(px(580),-1))
         addView(body,LayoutParams(-1,0,1f))
@@ -134,6 +151,6 @@ internal class AppFirstAidView(context:android.content.Context,label:String,refr
     fun allowRestart(allowed:Boolean) {
         canRestart=allowed
         restartButton.alpha=if(allowed)1f else .55f
-        restartButton.contentDescription=if(allowed)"Restart app. Confirmation required." else "Restart unavailable while checking, or for protected TV apps."
+        restartButton.contentDescription=if(allowed)"${restartButton.text}. Confirmation required." else "Restart unavailable while checking, or for protected TV apps."
     }
 }

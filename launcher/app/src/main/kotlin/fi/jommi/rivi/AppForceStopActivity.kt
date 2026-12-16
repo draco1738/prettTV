@@ -24,6 +24,7 @@ class AppForceStopActivity : Activity() {
     private var label = "App"
     private var operationStarted = false
     private var restart=false
+    private var restoreCursor=false
     private var resumed=false
     private var reopenHandled=false
     private var modal: AlertDialog? = null
@@ -40,6 +41,7 @@ class AppForceStopActivity : Activity() {
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         target = intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
         restart=intent.getBooleanExtra(EXTRA_REOPEN,false)
+        restoreCursor=intent.getBooleanExtra(EXTRA_RESTORE_CURSOR,false)
         reopenHandled=savedInstanceState?.getBoolean("reopenHandled")==true
         label = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(target,0)).toString().take(100) }
             .getOrDefault("App")
@@ -67,6 +69,12 @@ class AppForceStopActivity : Activity() {
         progressScroll.layoutParams=FrameLayout.LayoutParams(place.width,place.height,Gravity.TOP or Gravity.START).apply {
             leftMargin=place.left;topMargin=place.top
         }
+        // Cursor recovery has its own confirmation and never joins or starts an ADB stop.
+        if(restoreCursor) {
+            if(target!=BrowserRecoveryPolicy.PACKAGE || restart) { finish(); return }
+            confirmCursorRecovery()
+            return
+        }
         val priorOperation = savedInstanceState?.getBoolean("operationStarted") == true
         operationStarted = priorOperation ||
             (AppForceStopSession.busy && AppForceStopSession.state.packageName == target)
@@ -82,6 +90,7 @@ class AppForceStopActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        if(restoreCursor)return
         AppForceStopSession.listen(this) { state ->
             if (operationStarted && state.packageName == target && rendered != state && !isFinishing) {
                 rendered=state
@@ -132,11 +141,59 @@ class AppForceStopActivity : Activity() {
         finish()
     }
 
+    private fun confirmCursorRecovery() {
+        progressPanel.visibility=View.GONE
+        val panel=dialogBuilder("Restore TV Bro cursor?")
+            .setMessage(BrowserRecoveryPolicy.MANUAL+"\n\nStill missing? Reopen the browser window to reset its pointer. Playback will stop and unsaved pages may be lost. Saved data stays intact.")
+            .setNegativeButton("Cancel") { _,_ -> finish() }
+            .setPositiveButton("Reopen window") { dialog,_ ->
+                if(dialog!==modal || !resumed || isFinishing || isDestroyed) {
+                    finish()
+                    return@setPositiveButton
+                }
+                val launch=browserWindowIntent(dialog as AlertDialog)
+                if(launch==null) { cursorFallback();return@setPositiveButton }
+                try {
+                    startActivity(launch)
+                    android.widget.Toast.makeText(this,"Tap a direction in TV Bro to check the cursor.",android.widget.Toast.LENGTH_LONG).show()
+                    finish()
+                } catch(_:Exception) { cursorFallback() }
+            }.create()
+        displayConfirmation(panel)
+    }
+
+    // TV Bro 2.1.6 initializes CursorLayout with drawing enabled. Recreate only its
+    // verified, dedicated task. Never send a blind Back/OK event to another window.
+    @Suppress("DEPRECATION")
+    private fun browserWindowIntent(panel:AlertDialog):Intent? = runCatching {
+        val component=packageManager.getLeanbackLaunchIntentForPackage(target)?.component
+            ?: packageManager.getLaunchIntentForPackage(target)?.component ?: return@runCatching null
+        val info=packageManager.getActivityInfo(component,0)
+        if(!BrowserRecoveryPolicy.allowsWindowReset(
+                target,info.packageName,info.name,info.taskAffinity,
+                info.enabled && info.exported && info.applicationInfo.enabled &&
+                    component.packageName==info.packageName && component.className==info.name &&
+                    AppForceStopSession.canOffer(this,target),
+                resumed && panel.isShowing && panel.window?.decorView?.hasWindowFocus()==true,
+                AppForceStopSession.busy || StockRecoverySession.busy || SettingsBackupGuard.busy || SettingsBackupGuard.recoveryRequired
+            ))return@runCatching null
+        Intent.makeRestartActivityTask(component)
+    }.getOrNull()
+
+    private fun cursorFallback() {
+        showResult("Couldn’t reopen TV Bro",BrowserRecoveryPolicy.MANUAL+" If needed, check that TV Bro is installed and try Restart browser.",false)
+    }
+
     private fun showConfirmation() {
         progressPanel.visibility=View.GONE
         val panel=dialogBuilder(if(restart)"Restart $label?" else "Force stop $label?")
             .setMessage(if(restart)"Stops the app and opens it again to reconnect. Current playback will end.\n\nYour login and saved data are kept." else "Closes the app and its connections. Open it again to reconnect.\n\nYour login and saved data are kept.")
-            .setPositiveButton(if(restart)"Restart" else "Force stop") { _,_ ->
+            .setPositiveButton(if(restart)"Restart" else "Force stop") { dialog,_ ->
+                if(target==BrowserRecoveryPolicy.PACKAGE && (dialog!==modal || !resumed || isFinishing ||
+                    isDestroyed || modal?.window?.decorView?.hasWindowFocus()!=true)) {
+                    finish()
+                    return@setPositiveButton
+                }
                 operationStarted=true
                 progressPanel.visibility=View.VISIBLE
                 status.text=getString(R.string.force_stop_progress,label)
@@ -147,6 +204,10 @@ class AppForceStopActivity : Activity() {
                 }
             }
             .setNegativeButton("Cancel") { _,_ -> finish() }.create()
+        displayConfirmation(panel)
+    }
+
+    private fun displayConfirmation(panel:AlertDialog) {
         panel.setOnCancelListener { finish() }
         panel.setCanceledOnTouchOutside(false)
         panel.setOnKeyListener { _, key, event ->
@@ -259,9 +320,9 @@ class AppForceStopActivity : Activity() {
     }
 
     private fun openApp() {
-        val launch=packageManager.getLeanbackLaunchIntentForPackage(target) ?: packageManager.getLaunchIntentForPackage(target)
         try {
-            if(launch==null) error("No launcher activity")
+            val launch=packageManager.getLeanbackLaunchIntentForPackage(target) ?: packageManager.getLaunchIntentForPackage(target)
+            if(launch==null || launch.component?.packageName!=target)error("No matching launcher activity")
             startActivity(launch); finish()
         } catch(_:Exception) { showResult("Couldn’t open $label","The app was stopped. You can try opening it again from Your apps.",true) }
     }
@@ -269,6 +330,7 @@ class AppForceStopActivity : Activity() {
     companion object {
         const val EXTRA_PACKAGE="appPackage"
         const val EXTRA_REOPEN="reopenAfterStop"
+        const val EXTRA_RESTORE_CURSOR="restoreTvBroCursor"
         private const val EXTRA_ANCHOR="appAnchor"
         fun putAnchor(intent:Intent,anchor:View):Intent {
             val bounds=Rect()

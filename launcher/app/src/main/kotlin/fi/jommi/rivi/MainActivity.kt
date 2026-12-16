@@ -110,7 +110,7 @@ class MainActivity : Activity() {
     private var viewportRevision=0
     private val appCards = HashMap<String, MutableList<PrettTvCard>>()
     private val originalAppArt by lazy { OriginalApp.entries.associateWith { OriginalAppArtwork.render(this,it) } }
-    private data class CardArt(val card:PrettTvCard,val url:String,val w:Int,val h:Int,val request:ArtworkRequest=ArtworkRequest(),var loaded:Boolean=false,var ticket:ArtworkLoader.Ticket?=null)
+    private class CardArt(val card:PrettTvCard,val url:String,val w:Int,val h:Int,val request:ArtworkRequest=ArtworkRequest(),var loaded:Boolean=false,var ticket:ArtworkLoader.Ticket?=null)
     private val cardArt=ArrayList<CardArt>()
     private val ui = Handler(Looper.getMainLooper())
     private var artworkScanScheduled=false
@@ -122,9 +122,26 @@ class MainActivity : Activity() {
     private var iconsLoading=false
     private val failedIcons=HashSet<String>()
     private var iconsReleased=false
-    private val releaseBackgroundArt=Runnable { if(!visible)releaseArtwork(true) }
+    private var returnArt=emptySet<Bitmap>()
+    private val releaseBackgroundArt=Runnable {
+        if(!visible) {
+            trimArtwork(true,returnArt)
+            returnArt=emptySet()
+        }
+    }
     private val loader = HandlerThread("pretttv-apps").apply { start() }
     private val background = Handler(loader.looper)
+    private val health by lazy { HomeHealth(window,Handler(loader.looper)) }
+    private val createdAt=SystemClock.uptimeMillis()
+    // A view's observer merges into the window on attachment. Register these once per
+    // visible window, otherwise every layout rebuild adds more listeners to the same tree.
+    private val homeScroll=ViewTreeObserver.OnScrollChangedListener { scheduleArtworkScan() }
+    private val homeFocus=ViewTreeObserver.OnGlobalFocusChangeListener { _,next ->
+        if(next!=null)health.focusChanged()
+        if(next?.tag is String && !(next.tag as String).startsWith("nav-"))lastContentFocus=next
+        if(next!=null && deferredRows.any { key->rowSections[key]?.let { !descendant(next,it) }==true })
+            ui.post { if(visible && !isFinishing && !isDestroyed)refreshProviderRows() }
+    }
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { dirty=true; if(visible)reload() }
     }
@@ -167,6 +184,12 @@ class MainActivity : Activity() {
     }
     override fun onStart() {
         super.onStart(); visible=true
+        health.start(returningFromStop,if(returningFromStop)SystemClock.uptimeMillis() else createdAt)
+        window.decorView.viewTreeObserver.apply {
+            addOnGlobalFocusChangeListener(homeFocus)
+            addOnScrollChangedListener(homeScroll)
+        }
+        returnArt=emptySet()
         ui.removeCallbacks(releaseBackgroundArt)
         AppUpdater.checkWhenHomeVisible(this)
         RbtvHandoffService.cancel()
@@ -183,6 +206,11 @@ class MainActivity : Activity() {
         ui.postDelayed(retryArtwork,30_000)
     }
     override fun onStop() {
+        health.stop()
+        window.decorView.viewTreeObserver.apply {
+            removeOnGlobalFocusChangeListener(homeFocus)
+            removeOnScrollChangedListener(homeScroll)
+        }
         returningFromStop=true
         android.view.Choreographer.getInstance().removeFrameCallback(warmFrame)
         ui.removeCallbacks(finishWarmStart)
@@ -211,20 +239,39 @@ class MainActivity : Activity() {
     }
     @Deprecated("Deprecated in Java")
     override fun onLowMemory() { super.onLowMemory();releaseArtwork(!visible) }
+    // Measure the outgoing viewport before Android hides the window. These are references
+    // to the existing view tree, with a small ceiling independent of the decoder LRU.
+    private fun captureReturnArt():Set<Bitmap> {
+        if(!ready || !root.isShown || settingsSuspended)return emptySet()
+        val budget=HomeArtBudget<Bitmap>(Runtime.getRuntime().maxMemory())
+        val bounds=Rect()
+        fun keep(card:PrettTvCard) {
+            val bitmap=card.art ?: return
+            if(!bitmap.isRecycled && card.getGlobalVisibleRect(bounds))budget.offer(bitmap,bitmap.allocationByteCount)
+        }
+        (currentFocus as? PrettTvCard)?.let(::keep)
+        cardArt.forEach { keep(it.card) }
+        appCards.values.forEach { cards->cards.forEach(::keep) }
+        return budget.contents()
+    }
     private fun releaseArtwork(all:Boolean) {
+        returnArt=emptySet()
+        trimArtwork(all,emptySet())
+    }
+    private fun trimArtwork(all:Boolean,keep:Set<Bitmap>) {
         iconEpoch++;iconsLoading=false
         if(all)artwork.cancel()
         artwork.trimTo(0)
         val bounds=Rect()
-        cardArt.forEach { item->if(all || !item.card.getGlobalVisibleRect(bounds)) {
+        cardArt.forEach { item->if(item.card.art !in keep && (all || !item.card.getGlobalVisibleRect(bounds))) {
             item.ticket?.cancel();item.ticket=null;item.request.cancel();item.card.art=null;item.loaded=false
         } }
         apps.forEach { entry->
             val cards=appCards[entry.key].orEmpty()
-            if(all || cards.none { !it.isLibraryCard && it.getGlobalVisibleRect(bounds) }) {
+            if(entry.bitmap !in keep && (all || cards.none { !it.isLibraryCard && it.getGlobalVisibleRect(bounds) })) {
                 entry.bitmap=null;cards.filterNot { it.isLibraryCard }.forEach { it.art=null }
             }
-            if(all || cards.none { it.isLibraryCard && it.getGlobalVisibleRect(bounds) }) {
+            if(entry.libraryBitmap !in keep && (all || cards.none { it.isLibraryCard && it.getGlobalVisibleRect(bounds) })) {
                 entry.libraryBitmap=null;cards.filter { it.isLibraryCard }.forEach { it.art=null }
             }
         }
@@ -232,11 +279,14 @@ class MainActivity : Activity() {
     }
     override fun onPause() {
         pausedForContent=true;stopRowMotion()
+        health.resetInput()
+        returnArt=captureReturnArt()
         BluetoothControlSession.cancel(this);BluetoothControlSession.unlisten(this)
         super.onPause()
     }
     override fun onResume() {
         super.onResume(); pausedForContent=false
+        returnArt=emptySet()
         returningFromStop=false
         // Audio devices is translucent: returning from it can resume Home without onStart.
         // Reclaim the listener here so its switch cannot retain a stale/busy panel state.
@@ -343,11 +393,18 @@ class MainActivity : Activity() {
             return
         }
         weatherRepo.start()
-        if(dirty || apps.isEmpty())reload() else { if(iconsReleased)loadAppArtwork();startContent() }
+        if(dirty || apps.isEmpty())reload() else { if(iconsReleased)loadAppArtwork(visibleOnly=true);startContent() }
     }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { firstCard?.requestFocusFromTouch(); root.smoothScrollTo(0,0); selectNavigation("nav-home") }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        val measure=event.action==KeyEvent.ACTION_DOWN &&
+            event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
+        if(!measure)return handleHomeKey(event)
+        health.beginKey(event.eventTime)
+        return try { handleHomeKey(event) } finally { health.finishKey() }
+    }
+    private fun handleHomeKey(event:KeyEvent):Boolean {
         // The global helper consumes its gestures before they reach this foreground fallback.
         // Arrows/OK take the direct navigation path without recovery storage or device lookups.
         if(appShortcutKeys.packageFor(event.keyCode)!=null) {
@@ -545,6 +602,7 @@ class MainActivity : Activity() {
 
     private fun render(reset:Boolean=false,restore:Viewport?=null) {
         if(isFinishing || isDestroyed)return
+        returnArt=emptySet()
         stopRowMotion()
         deferredRows.clear()
         if(reset) { homeRequested=true; navigationSelection="nav-home" }
@@ -578,22 +636,14 @@ class MainActivity : Activity() {
         firstCard?.nextFocusUpId=focusables["nav-home"]!!.id
         firstCard?.nextFocusLeftId=firstCard!!.id
         lastContentFocus=firstCard
-        stage.viewTreeObserver.addOnGlobalFocusChangeListener { _,next ->
-            if(next?.tag is String && !(next.tag as String).startsWith("nav-"))lastContentFocus=next
-        }
-        stage.viewTreeObserver.addOnGlobalFocusChangeListener { _,next ->
-            if(next!=null && deferredRows.any { key->rowSections[key]?.let { !descendant(next,it) }==true })
-                ui.post { if(visible && !isFinishing && !isDestroyed)refreshProviderRows() }
-        }
         setContentView(stage); ready=true; updateClock()
         updateHomeStatus()
-        root.viewTreeObserver.addOnScrollChangedListener { scheduleArtworkScan() }
         val renderedRoot=root
         // Restore after measurement, when horizontal scroll bounds are known. A feed refresh
         // that rebuilds again before this frame inherits the same pending viewport.
-        renderedRoot.viewTreeObserver.addOnPreDrawListener(object:ViewTreeObserver.OnPreDrawListener {
+        window.decorView.viewTreeObserver.addOnPreDrawListener(object:ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw():Boolean {
-                renderedRoot.viewTreeObserver.removeOnPreDrawListener(this)
+                window.decorView.viewTreeObserver.removeOnPreDrawListener(this)
                 if(root!==renderedRoot || revision!=viewportRevision)return true
                 restoreRows(saved.rows)
                 if(saved.focus?.startsWith("nav-")==true)lastContentFocus=focusTarget(saved.contentFocus) ?: firstCard
@@ -882,9 +932,9 @@ class MainActivity : Activity() {
         val revision=++viewportRevision
         if(focusTarget(saved.focus)==null && replacement!=null)pendingViewport=saved.copy(focus=replacement)
         val renderedRoot=root
-        renderedRoot.viewTreeObserver.addOnPreDrawListener(object:ViewTreeObserver.OnPreDrawListener {
+        window.decorView.viewTreeObserver.addOnPreDrawListener(object:ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw():Boolean {
-                renderedRoot.viewTreeObserver.removeOnPreDrawListener(this)
+                window.decorView.viewTreeObserver.removeOnPreDrawListener(this)
                 if(root!==renderedRoot || revision!=viewportRevision)return true
                 restoreRows(saved.rows)
                 (focusTarget(saved.focus) ?: focusTarget(replacement) ?: firstCard)?.requestFocus()
@@ -1053,13 +1103,7 @@ class MainActivity : Activity() {
         bindProgram(card,p,w,h)
     }
     private fun programArtwork(key:String?,program:Program?):String {
-        if(program==null)return ""
-        val display=if(wide)content.presentationArtwork[program.id] else null
-        return when {
-            wide && key?.startsWith("next-")==true -> display?.backdrop?.ifBlank { null } ?: program.art.ifBlank { display?.poster?.ifBlank { null } ?: program.posterArt }
-            wide && key=="feature" -> display?.backdrop?.ifBlank { null } ?: program.art
-            else -> program.art
-        }
+        return HomeArtwork.source(wide,key,program,program?.let { content.presentationArtwork[it.id] })
     }
     private fun bindProgram(card:PrettTvCard,p:Program?,w:Int,h:Int) {
         val old=boundPrograms[card.tag as? String]
@@ -1175,7 +1219,7 @@ class MainActivity : Activity() {
         val visibility=ArtworkVisibilityScan()
         val shown=cardArt.filter { visibility.isVisible(it.card,rect) && rect.width()>px(20) && rect.height()>px(20) }.toSet()
         // At most two near neighbours across the screen, in the user's current direction.
-        val neighbours=cardArt.asSequence().filter { it !in shown }.filter { item->
+        val neighbours=if(!artwork.canPrefetch())emptySet() else cardArt.asSequence().filter { it !in shown }.filter { item->
             val scroll=item.card.parent?.parent as? HorizontalScrollView ?: return@filter false
             if(!scroll.getGlobalVisibleRect(rect))return@filter false
             val left=scroll.scrollX;val right=left+scroll.width
@@ -1301,6 +1345,12 @@ class MainActivity : Activity() {
             card.nextFocusRightId=cards.getOrNull(index+1)?.id ?: card.id
         }
     }
+    private fun sameEntry(a:AppEntry?,b:AppEntry?):Boolean {
+        if(a==null || b==null)return a===b
+        return a.key==b.key && a.packageName==b.packageName && a.label==b.label &&
+            a.versionCode==b.versionCode && a.isBanner==b.isBanner &&
+            a.intent.flags==b.intent.flags && a.intent.filterEquals(b.intent)
+    }
     private fun reload() {
         if(fixtureRefreshSuspended || settingsSuspended)return
         val settingsEpoch=settingsGeneration
@@ -1323,7 +1373,12 @@ class MainActivity : Activity() {
                 entry.bitmap=it.bitmap;entry.logoBounds=it.logoBounds;entry.libraryBitmap=it.libraryBitmap
             } }
             ui.post { if(g==generation && settingsEpoch==SettingsBackupGuard.generation && !settingsSuspended) {
-                appLoadError=false; appDiscoveryComplete=true; apps=found; inputs=input; render()
+                // Unrelated package broadcasts often return exactly the same launcher set.
+                // Keep the bound views (and their original AppEntry click targets) in that case.
+                val unchanged=appDiscoveryComplete && !appLoadError && apps.size==found.size &&
+                    sameEntry(inputs,input) && apps.indices.all { sameEntry(apps[it],found[it]) }
+                appLoadError=false; appDiscoveryComplete=true
+                if(!unchanged) { apps=found; inputs=input; render() }
                 if(visible) { loadAppArtwork();startContent() } else iconsReleased=true
             } }
             if(g==generation)AppRefreshWork.attempt({repo.pruneCache(found.map { repo.cacheName(it,320,180,0f) }.toSet())}) { }
@@ -1337,12 +1392,18 @@ class MainActivity : Activity() {
         val bounds=Rect()
         val visibleTiles=appCards.filterValues { cards->cards.any { !it.isLibraryCard && it.getGlobalVisibleRect(bounds) } }.keys
         val visibleMarks=appCards.filterValues { cards->cards.any { it.isLibraryCard && it.getGlobalVisibleRect(bounds) } }.keys
-        val ordered=orderedApps().sortedBy { entry->
-            if(appCards[entry.key].orEmpty().any { it.getGlobalVisibleRect(bounds) })0
-            else if(entry.key !in prefs.hidden)1 else 2
+        val hidden=prefs.hidden
+        val ordered=if(visibleOnly)apps else orderedApps().sortedBy { entry->
+            if(entry.key in visibleTiles || entry.key in visibleMarks)0
+            else if(entry.key !in hidden)1 else 2
         }
         val jobs=listOf(false,true).flatMap { library->
-            ordered.filter { !visibleOnly || it.key in if(library)visibleMarks else visibleTiles }.map { it to library }
+            val inView=if(library)visibleMarks else visibleTiles
+            ordered.filter { entry->
+                (!visibleOnly || entry.key in inView) && appCards[entry.key].orEmpty().any { card->
+                    card.isLibraryCard==library && card.art==null
+                }
+            }.map { it to library }
         }.sortedBy { (entry,library)->
             if(entry.key in if(library)visibleMarks else visibleTiles)0 else if(library)2 else 1
         }
@@ -1355,7 +1416,7 @@ class MainActivity : Activity() {
             },{ (entry,library),image->ui.post { if(current() && visible) {
                 if(library)entry.libraryBitmap=image else entry.bitmap=image
                 if(image==null)failedIcons.add("${entry.key}:$library")
-                appCards[entry.key]?.filter { it.isLibraryCard==library }?.forEach { it.logoBounds=entry.logoBounds;it.art=image }
+                appCards[entry.key]?.filter { it.isLibraryCard==library && it.art!==image }?.forEach { it.logoBounds=entry.logoBounds;it.art=image }
             } } },{ (entry,library),error->
                 ui.post { if(current())failedIcons.add("${entry.key}:$library") }
                 android.util.Log.w("PrettTvApps","Icon failed: ${error.javaClass.simpleName}")
@@ -1369,8 +1430,8 @@ class MainActivity : Activity() {
         val services=contentRepo.recommendationServices
         val candidates=BalancedArtworkPolicy.rankedDiscovery(content,services,recentServices(),personal.recommendationFeedback())
             .groupBy { RecommendationPolicy.tier(it,services,setOf("tv.pluto.android")) }.values.flatMap { tier ->
-                val (portraits,fallback)=tier.partition { content.presentationArtwork[it.id]?.poster?.isNotBlank()==true }
-                portraits+fallback
+                val (landscape,fallback)=tier.partition { content.presentationArtwork[it.id]?.backdrop?.isNotBlank()==true }
+                landscape+fallback
             }
         // Recommendation de-duplication already uses normalized titles. Do not let changing
         // provider/catalog IDs or enrichment metadata replay the same title as a fresh pick.
@@ -1567,6 +1628,10 @@ class MainActivity : Activity() {
         items+="Viewing history: ${viewingHistoryMode.label}" to { chooseViewingHistory() }
         items+="Game handoff settings" to { safeStart(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS),"Accessibility settings") }
         items+="Refresh apps and shows" to { reload() }
+        items+="Home diagnostics" to {
+            AlertDialog.Builder(this).setTitle("Home diagnostics").setMessage(health.report())
+                .setPositiveButton("Close",null).showReadable()
+        }
         items+="About and credits" to { credits() }
         if(StockRecoveryStore.paused(this))items+="Resume prettTV helpers" to {
             StockRecoveryStore.resume(this)
@@ -1823,7 +1888,7 @@ class MainActivity : Activity() {
         val items=arrayListOf<Pair<String,()->Unit>>(
             "Open ${p.app}" to { openProgram(p) },
             (if(personal.isSaved(p))"Remove from Watchlist" else "Add to Watchlist") to { toggleSavedTitle(p) },
-            "I watched this most recently" to { playback.confirm(p); startContent(); Toast.makeText(this,"Recent viewing corrected on this TV",Toast.LENGTH_SHORT).show() },
+            "I watched this most recently" to { confirmRecent(p) },
             "Hide from large hero" to { hideTitle(p,hero=true,watching=false) },
             "Hide from Continue watching" to { hideTitle(p,hero=false,watching=true) },
             "Hide from both" to { hideTitle(p,hero=true,watching=true) },
@@ -1839,6 +1904,21 @@ class MainActivity : Activity() {
         }
         content.newEpisodes.firstOrNull { it.asProgram().id==selected.id }?.let { episode->items+="Dismiss episode alert" to { contentRepo.dismissEpisode(episode.id) } }
         dialog(p.title,items)
+    }
+    private fun confirmRecent(p:Program) {
+        if(settingsSuspended)return
+        val epoch=settingsGeneration
+        val at=System.currentTimeMillis()
+        // Package refresh clears the icon queue. Use a distinct handler so a manual correction survives it.
+        Handler(loader.looper).post {
+            val saved=runCatching { playback.confirm(p,eventAt=at,settingsGeneration=epoch) }.getOrDefault(false)
+            ui.post {
+                if(visible && !isFinishing && !isDestroyed && !settingsSuspended && epoch==settingsGeneration) {
+                    if(saved)startContent()
+                    Toast.makeText(this,if(saved)"Recent viewing corrected on this TV" else "Could not save recent viewing",Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
     private fun dismissRecommendation(p:Program) {
         personal.dismissRecommendation(p); contentRepo.refresh()
@@ -1931,7 +2011,8 @@ class MainActivity : Activity() {
         dialog(p.title,choices)
     }
     private fun credits() {
-        dialog("prettTV 0.2.3",listOf(
+        val version=runCatching { packageManager.getPackageInfo(packageName,0).versionName }.getOrNull().orEmpty()
+        dialog("prettTV $version",listOf(
             "Built on Rivi · Jommi · MIT license" to { readLicense("Rivi — Copyright (c) 2026 Jommi","rivi-license.txt") },
             "All credits and third-party notices" to { readLicense("Credits and notices","third-party-notices.txt") },
             "Kotlin / JetBrains · Apache 2.0" to { readLicense("Apache License 2.0","apache-2.0.txt") },
@@ -1949,6 +2030,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).showReadable()
     }
     override fun dump(prefix:String,fd:java.io.FileDescriptor?,out:java.io.PrintWriter,args:Array<out String>?) {
+        if(args?.contains("--home-health")==true) { out.println(health.report()); return }
         val recovery=args?.indexOf("--configure-stock-recovery") ?: -1
         if(recovery>=0) {
             try { StockRecoveryStore(this).configure(args!![recovery+1]); out.println("PRETTTV_RECOVERY_CONFIGURED") }
@@ -1997,12 +2079,12 @@ class MainActivity : Activity() {
                 val program=boundPrograms[key] ?: continue
                 val card=focusables[key] as? PrettTvCard ?: continue
                 val display=content.presentationArtwork[program.id]
-                val expected=if(key=="feature")display?.backdrop.orEmpty() else display?.poster.orEmpty()
+                val expected=programArtwork(key,program)
                 val bitmap=card.art
                 out.println("BALANCED_ART "+org.json.JSONObject().put("key",key).put("title",program.title)
                     .put("package",program.packageName).put("mediaType",program.mediaType)
                     .put("verifiedSource",display?.sourceUrl.orEmpty())
-                    .put("presentationBound",expected.isNotBlank() && cardArt.any { it.card===card && it.url==expected })
+                    .put("presentationBound",HomeArtwork.enriched(expected,display) && cardArt.any { it.card===card && it.url==expected })
                     .put("width",bitmap?.width ?: 0).put("height",bitmap?.height ?: 0))
             }
         }

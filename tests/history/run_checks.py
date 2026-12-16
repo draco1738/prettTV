@@ -47,7 +47,7 @@ files = [source / name for name in (
     "PersonalizationStore.kt", "PersonalizationPolicy.kt", "LocalSettingsTransfer.kt",
 )]
 if args.repository:
-    files.extend(source / name for name in ("ContentRepository.kt", "ContentRefreshState.kt", "ContentModel.kt", "OfflineSnapshotStore.kt"))
+    files.extend(source / name for name in ("ContentRepository.kt", "CatalogTransport.kt", "CatalogPayload.kt", "ContentRefreshState.kt", "ContentModel.kt", "OfflineSnapshotStore.kt"))
 if args.negative_control:
     assert args.repository, "Negative controls require --repository"
     name, old, new = {

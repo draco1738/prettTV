@@ -1,6 +1,8 @@
 package fi.jommi.rivi
 
 import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -73,10 +75,11 @@ internal object BluetoothControlSession {
                     val edit=outputPrefs.edit()
                     if(mode==4)edit.putInt("previous-output",4) else edit.remove("previous-output")
                     check(edit.commit()) { "The previous audio output could not be saved." }
-                })
+                },connectedOutputs={ connectedOutputs(app) })
             val checked=when { output!=null->engine.selectOutput(output);toggle->engine.toggle();else->engine.execute(desired) }
             val audio=if(includeAudio && !cancelled)runCatching { engine.inspectAudio() }.getOrDefault(AudioOutputReport()) else null
-            result=State(checked.enabled,message=checked.message,changed=checked.changed,audio=audio)
+            val message=if(includeAudio)checked.panelMessage(audio) else checked.message
+            result=State(checked.enabled,message=message,changed=checked.changed,audio=audio)
         } catch(failure:Exception) {
             result=State(message=(if(state.changed) { if(output!=null)"Audio output may have changed. " else "Bluetooth may have changed. " } else "")+
                 (failure.message?.take(180) ?: "Local control is unavailable. Use Manage devices."),changed=state.changed)
@@ -89,6 +92,21 @@ internal object BluetoothControlSession {
                 if(toggle)notifyResult(app,result)
             }
         }
+    }
+    /** Sample Android's output ports on the worker, never Bluetooth pairings or saved volumes. */
+    private fun connectedOutputs(app:Context):Set<TvAudioOutput>? {
+        val manager=app.getSystemService(AudioManager::class.java) ?: return null
+        return try {
+            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).mapNotNullTo(mutableSetOf()) { device ->
+                if(!device.isSink)return@mapNotNullTo null
+                when(device.type) {
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER->TvAudioOutput.SPEAKERS
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP->TvAudioOutput.BLUETOOTH
+                    AudioDeviceInfo.TYPE_HDMI_ARC->TvAudioOutput.HDMI_ARC
+                    else->null
+                }
+            }
+        } catch(_:RuntimeException) { null }
     }
     private fun notifyResult(context:Context,result:State) {
         ui.post {

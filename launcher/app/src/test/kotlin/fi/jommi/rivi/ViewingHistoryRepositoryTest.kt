@@ -13,6 +13,93 @@ class ViewingHistoryRepositoryTest {
         excluded:Set<String> = emptySet(),epoch:Long=SettingsBackupGuard.generation)=
         ContentRepository.selectViewingHistory(history,rows,local,available,excluded,epoch)
 
+    private fun combined(history:PlaybackHistory,rows:List<Program>,cached:Set<String> = emptySet())=
+        ContentRepository.selectViewingHistory(history,rows,ViewingHistoryMode.COMBINED,
+            setOf(a.packageName,b.packageName),emptySet(),SettingsBackupGuard.generation,cached)
+
+    @Test fun staleTimestampBeyondDisplayCapStillWinsAfterRealEpisodeOrProgressChange() {
+        val history=PlaybackHistory(HistoryPreferences())
+        val old=a.copy(detail="Netflix · S1 E1")
+        val newer=(1..75).map { b.copy(id="second:$it",title="Imported $it",engagedAt=1000L+it) }
+        assertEquals(60,combined(history,newer+old).size)
+        val episode=old.copy(detail="Netflix · S1 E2")
+        val advanced=combined(history,newer+episode)
+        assertEquals(60,advanced.size)
+        assertEquals(episode.title,HomeContent(watching=advanced).feature?.title)
+        val latest=newer.first().copy(position=120_000)
+        val moved=combined(history,newer.drop(1)+latest+episode)
+        assertEquals(listOf(latest.title,episode.title),moved.take(2).map { it.title })
+        history.confirm(episode)
+        assertEquals(episode.title,combined(history,newer.drop(1)+latest+episode).first().title)
+    }
+    @Test fun metadataChurnCannotReshuffleAChangedBatchOrOverrideHiddenChoices() {
+        val history=PlaybackHistory(HistoryPreferences())
+        combined(history,listOf(a,b))
+        val moveA=a.copy(position=50_000)
+        val moveB=b.copy(position=70_000)
+        val changed=combined(history,listOf(moveA,moveB))
+        val republished=combined(history,listOf(moveA.copy(engagedAt=1_000,art="new"),moveB.copy(engagedAt=20)))
+        assertEquals(listOf(b.title,a.title),changed.map { it.title })
+        assertEquals(changed.map { it.engagedAt },republished.map { it.engagedAt })
+        assertEquals(listOf(b.title,a.title),republished.map { it.title })
+        val home=HomeContent(watching=republished,hiddenHeroTitles=setOf(b.titleKey),hiddenWatchingTitles=setOf(a.titleKey))
+        assertEquals(a.title,home.feature?.title)
+        assertEquals(listOf(b.title),home.visibleWatching.map { it.title })
+    }
+    @Test fun staleCacheAndSubsequentRecoveryNeverInventASeekOrUndoProgress() {
+        val history=PlaybackHistory(HistoryPreferences())
+        val first=a.copy(id="watch_next_program:42")
+        val advanced=first.copy(position=240_000)
+        combined(history,listOf(first,b))
+        combined(history,listOf(advanced,b))
+        history.confirm(b)
+        val live=combined(history,listOf(advanced,b))
+        val cached=combined(history,listOf(first,b),setOf("watch_next_program"))
+        val restored=combined(history,listOf(advanced,b))
+        for(rows in listOf(live,cached,restored)) {
+            assertEquals(listOf(b.title,a.title),rows.map { it.title })
+            assertEquals(advanced.position,rows.last().position)
+            assertEquals(live.last().engagedAt,rows.last().engagedAt)
+        }
+    }
+    @Test fun changingTablesStartsANewAnchorWithoutPromotingTheTitle() {
+        val history=PlaybackHistory(HistoryPreferences())
+        val direct=a.copy(id="watch_next_program:1")
+        val mirror=direct.copy(id="preview_program:2",position=100_000,engagedAt=800)
+        combined(history,listOf(direct,b))
+        assertEquals(b.title,combined(history,listOf(mirror,b)).first().title)
+        assertEquals(b.title,combined(history,listOf(mirror,direct,b)).first().title)
+        val moved=direct.copy(position=40_000)
+        assertEquals(a.title,combined(history,listOf(mirror,moved,b)).first().title)
+    }
+    @Test fun transientInvalidPositionDoesNotReplaceAnEstablishedProgressAnchor() {
+        val history=PlaybackHistory(HistoryPreferences())
+        combined(history,listOf(a,b))
+        for(pos in listOf(0L,-1L,1_000_000L,a.position)) {
+            val rows=combined(history,listOf(a.copy(position=pos),b))
+            assertEquals(b.title,rows.first().title)
+        }
+        assertEquals(a.title,combined(history,listOf(a.copy(position=32_000),b)).first().title)
+    }
+    @Test fun futureProviderClockCannotStealInitialHero() {
+        val history=PlaybackHistory(HistoryPreferences())
+        val rows=combined(history,listOf(a.copy(engagedAt=Long.MAX_VALUE),b))
+        assertEquals(b.title,rows.first().title)
+    }
+    @Test fun credibleDelayedProgressDoesNotJumpAheadOfALaterLocalConfirmation() {
+        val prefs=HistoryPreferences();val history=PlaybackHistory(prefs)
+        prefs.edit().putLong("baselineCutoff",1_000).apply()
+        combined(history,listOf(a,b))
+        history.confirm(b)
+        val delayed=a.copy(position=50_000,engagedAt=2_000)
+        val rows=combined(history,listOf(delayed,b))
+        assertEquals(b.title,rows.first().title)
+        assertEquals(2_000L,rows.last().engagedAt)
+        // The provider later stops advancing its clock. Real progress must still count.
+        val next=combined(history,listOf(delayed.copy(position=80_000),b))
+        assertEquals(a.title,next.first().title)
+    }
+
     private fun automaticallyObserved(type:String):List<Program> {
         val history=PlaybackHistory(HistoryPreferences())
         val provider=a.copy(mediaType=type,intentUri="netflix://shared-episode",position=300_000)

@@ -37,6 +37,7 @@ internal object AppFirstAidAndroidChecks {
                     var restarts=0;var checks=0;var audio=0
                     val view=AppFirstAidView(activity,"HBO Max",{checks++},{restarts++},{audio++},{},{},{})
                     activity.setContentView(view)
+                    check(view.findViewWithTag<Button>("first-aid-restore-cursor")==null)
                     val restart=view.findViewWithTag<Button>("first-aid-restart")
                     restart.performClick();check(restarts==0)
                     view.bindNetwork("Wi-Fi · Android reports internet access")
@@ -48,6 +49,24 @@ internal object AppFirstAidAndroidChecks {
                     buttons(view).single { it.text=="Check again" }.performClick();check(checks==1)
                     buttons(view).single { it.text=="Audio devices" }.performClick();check(audio==1)
                     view.allowRestart(true);capture(view,"first-aid-ready.png")
+                }
+            }
+            test("Browser First Aid separates cursor recovery from restart and keeps both in remote focus order") {
+                main(i) {
+                    var restores=0;var restarts=0
+                    val view=AppFirstAidView(activity,"TV Bro",{},{restarts++},{},{},{},{},restoreCursor={restores++})
+                    activity.setContentView(view)
+                    val cursor=view.findViewWithTag<Button>("first-aid-restore-cursor")
+                    val restart=view.findViewWithTag<Button>("first-aid-restart")
+                    check(cursor.text=="Restore cursor" && restart.text=="Restart browser")
+                    check(cursor.nextFocusDownId==restart.id && restart.nextFocusUpId==cursor.id)
+                    check(cursor.nextFocusUpId==buttons(view).single { it.text=="Check again" }.id)
+                    check(restores==0 && restarts==0)
+                    cursor.performClick();restart.performClick()
+                    check(restores==1 && restarts==0)
+                    view.allowRestart(true);restart.performClick()
+                    check(restores==1 && restarts==1)
+                    capture(view,"first-aid-tv-bro.png")
                 }
             }
             test("First aid failure state stays readable at large fonts without inventing audio state") {
@@ -84,6 +103,24 @@ internal object AppFirstAidAndroidChecks {
                     } finally { panel.dismiss() }
                 }
             }
+            test("Search restores a selection past item sixty and handles a removed title") {
+                val state=HomeSearchState("show","61")
+                lateinit var panel:HomeSearchPanel
+                main(i) {
+                    panel=HomeSearchPanel(activity,state) {
+                        (1..70).map { HomeSearchResult("$it","Show $it","Shows") {} }
+                    }.apply { show() }
+                }
+                try {
+                    i.waitForIdleSync()
+                    main(i) { check(panel.currentFocus?.tag=="search-61") }
+                } finally { main(i) { panel.dismiss() } }
+                main(i) {
+                    val missing=HomeSearchPanel(activity,state) { emptyList() }
+                    try { missing.show(); check(state.selectedKey==null) }
+                    finally { missing.dismiss() }
+                }
+            }
             test("Search pages long results and keeps access to editing and back") {
                 main(i) {
                     val panel=HomeSearchPanel(activity,HomeSearchState("title")) { (1..70).map { HomeSearchResult("$it","Title $it","Shows and movies") {} } }
@@ -99,6 +136,25 @@ internal object AppFirstAidAndroidChecks {
                 }
             }
         } finally { main(i) { activity.finish() };i.waitForIdleSync() }
+        test("Cursor recovery defaults to Cancel and does not start force stop") {
+            val before=AppForceStopSession.state
+            val screen=i.startActivitySync(Intent(context,AppForceStopActivity::class.java)
+                .putExtra(AppForceStopActivity.EXTRA_PACKAGE,BrowserRecoveryPolicy.PACKAGE)
+                .putExtra(AppForceStopActivity.EXTRA_RESTORE_CURSOR,true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as AppForceStopActivity
+            try {
+                i.waitForIdleSync()
+                main(i) {
+                    val panel=AppForceStopActivity::class.java.getDeclaredField("modal").apply { isAccessible=true }.get(screen) as AlertDialog
+                    check(panel.getButton(AlertDialog.BUTTON_POSITIVE).text=="Reopen window")
+                    val cancel=panel.getButton(AlertDialog.BUTTON_NEGATIVE)
+                    check(cancel.hasFocus() && AppForceStopSession.state==before)
+                    cancel.performClick()
+                }
+                i.waitForIdleSync()
+                main(i) { check(screen.isFinishing && AppForceStopSession.state==before) }
+            } finally { main(i) { screen.finish() } }
+        }
         test("First aid and restart are private; restart intent requires confirmation and Cancel sends no operation") {
             check(!context.packageManager.getActivityInfo(ComponentName(context,AppFirstAidActivity::class.java),0).exported)
             check(!context.packageManager.getActivityInfo(ComponentName(context,AppForceStopActivity::class.java),0).exported)

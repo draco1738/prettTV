@@ -61,6 +61,67 @@ internal object LightweightAndroidChecks {
                 main(i) { check(order.toSet().size==9) }
             } finally { FaultArtworkProvider.unblock?.release(2);FaultArtworkProvider.blockedStarted=null;FaultArtworkProvider.unblock=null;main(i) { loader.close() } }
         }
+        test("A blocked neighbour leaves a visible decoder free and the next neighbour can promote") {
+            val loader=ArtworkLoader(context)
+            val started=CountDownLatch(1)
+            val blocked=java.util.concurrent.Semaphore(0)
+            val visible=CountDownLatch(1)
+            val promoted=CountDownLatch(1)
+            val base="content://${context.packageName}.art"
+            try {
+                FaultArtworkProvider.blockedStarted=started
+                FaultArtworkProvider.unblock=blocked
+                main(i) { loader.load("$base/blocked/first-neighbour",320,180,true) {} }
+                check(started.await(5,TimeUnit.SECONDS))
+                val second=main(i) {
+                    loader.load("$base/blocked/next-neighbour",320,180,true) { if(it!=null)promoted.countDown() }
+                }
+                main(i) { loader.load("$base/good/visible",320,180) { if(it!=null)visible.countDown() } }
+                check(visible.await(3,TimeUnit.SECONDS)) { "Hidden images occupied both decoders" }
+                val secondStarted=CountDownLatch(1)
+                FaultArtworkProvider.blockedStarted=secondStarted
+                main(i) { second.promote() }
+                check(secondStarted.await(3,TimeUnit.SECONDS)) { "Promoted card stayed behind its neighbour" }
+                blocked.release(2)
+                check(promoted.await(5,TimeUnit.SECONDS))
+            } finally {
+                blocked.release(2)
+                FaultArtworkProvider.blockedStarted=null
+                FaultArtworkProvider.unblock=null
+                main(i) { loader.close() }
+            }
+        }
+        test("Rebinding the same URI during decode ignores the old ticket and respects trim pressure") {
+            val loader=ArtworkLoader(context)
+            val uri="content://${context.packageName}.art/blocked/rebound"
+            val first=CountDownLatch(1)
+            val second=CountDownLatch(1)
+            val blocked=java.util.concurrent.Semaphore(0)
+            val completed=CountDownLatch(1)
+            var stale=false
+            try {
+                FaultArtworkProvider.blockedStarted=first
+                FaultArtworkProvider.unblock=blocked
+                val old=main(i) { loader.load(uri,320,180) { stale=true } }
+                check(first.await(5,TimeUnit.SECONDS))
+                FaultArtworkProvider.blockedStarted=second
+                main(i) {
+                    old.cancel()
+                    loader.trimTo(0)
+                    check(!loader.canPrefetch())
+                    loader.load(uri,320,180) { if(it!=null)completed.countDown() }
+                }
+                check(second.await(5,TimeUnit.SECONDS))
+                blocked.release(2)
+                check(completed.await(5,TimeUnit.SECONDS))
+                main(i) { check(!stale && loader.cachedBytes()==0 && loader.pendingCount()==0) }
+            } finally {
+                blocked.release(2)
+                FaultArtworkProvider.blockedStarted=null
+                FaultArtworkProvider.unblock=null
+                main(i) { loader.close() }
+            }
+        }
         test("Quiet focus keeps icon pixels still while Classic retains its existing slide") {
             main(i) {
                 val art=Bitmap.createBitmap(80,45,Bitmap.Config.ARGB_8888)
@@ -214,6 +275,17 @@ internal object LightweightAndroidChecks {
                     call("loadVisibleArt")
                 }
                 waitFor(i) { (views()["discover-light:0"] as? PrettTvCard)?.art!=null }
+                main(i) {
+                    val selected=views().getValue("discover-light:0") as PrettTvCard
+                    val image=checkNotNull(selected.art)
+                    val retained=call("captureReturnArt") as Set<*>
+                    check(image in retained)
+                    call("trimArtwork",true,retained)
+                    check(selected.art===image && field("root")===root)
+                    call("releaseArtwork",true)
+                    check(selected.art==null && activity.currentFocus===selected)
+                    call("loadVisibleArt")
+                }
             }
             test("Removing a late selected title focuses its chronological neighbour, not the start of the shelf") {
                 main(i) {

@@ -18,7 +18,8 @@ internal object ProgramFeedParser {
             if(pkg !in available || title.isBlank())continue
             if((counts[pkg] ?: 0)>=300)continue
             counts[pkg]=(counts[pkg] ?: 0)+1
-            if(table=="watch_next_program" && number("watch_next_type")==3L)continue
+            val watchNextType=number("watch_next_type")
+            if(table=="watch_next_program" && watchNextType==3L)continue
             val app=appLabel(pkg)
             val position=number("last_playback_position_millis"); val duration=number("duration_millis")
             val episode=str("episode_display_number"); val season=str("season_display_number")
@@ -32,9 +33,10 @@ internal object ProgramFeedParser {
             val sports=number("live")==1L && (str("canonical_genre")+" "+str("genre")).contains("SPORT",ignoreCase=true) &&
                 (number("end_time_utc_millis")==0L || number("end_time_utc_millis")>System.currentTimeMillis())
             val channel=channels[number("channel_id")].orEmpty()
-            val continuing=Regex("continue|watching|resume",RegexOption.IGNORE_CASE).containsMatchIn(channel)
+            val continuing=ProviderPlaybackPolicy.viewingRow(table,watchNextType,channel,position,duration)
+            if(table=="watch_next_program" && !continuing)continue
             out.add(Program("$table:${str("_id")}",title,detail,str("thumbnail_uri").ifBlank { str("poster_art_uri") },pkg,app,str("intent_uri"),position,duration,
-                summary=str("short_description"),watchingSource=table=="watch_next_program" || continuing || position>0,
+                summary=str("short_description"),watchingSource=continuing,
                 engagedAt=number("last_engagement_time_utc_millis"),mediaType=kind,liveSports=sports,sourceName=channel,
                 genres=str("genre").ifBlank { str("canonical_genre") },providerWeight=number("weight"),
                 releaseYear=str("release_date").take(4).toIntOrNull() ?: 0,posterArt=str("poster_art_uri")))

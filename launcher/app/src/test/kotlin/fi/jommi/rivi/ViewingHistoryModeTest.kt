@@ -13,6 +13,40 @@ class ViewingHistoryModeTest {
     private val b=a.copy(id="second:1",title="Second show",packageName="com.disney.disneyplus",engagedAt=200)
     private fun key(p:Program)="${p.packageName}|${p.titleKey}"
 
+    @Test fun sameSessionSamplesOnlyPersistRealProgressAndSurviveReconstruction() {
+        val prefs=HistoryPreferences();val history=PlaybackHistory(prefs)
+        history.merge(listOf(a,b))
+        val matched=history.match(a.packageName,listOf(a.title))!!
+        assertTrue(history.observe(matched,45_000,600_000,99))
+        val first=prefs.all
+        assertTrue(history.observe(matched,45_000,600_000,99))
+        assertEquals(first,prefs.all)
+        assertTrue(history.observe(matched,90_000,600_000,99))
+        assertEquals(first["known"],prefs.getString("known",null))
+        assertEquals(99L,prefs.getLong("event:"+key(a),0))
+        val restored=PlaybackHistory(prefs).merge(emptyList(),mode=local).single()
+        assertEquals(90_000L,restored.position);assertEquals(a.title,restored.title)
+        assertEquals("",restored.intentUri)
+    }
+    @Test fun titleIndexFollowsTheCurrentSnapshotAndBackupGeneration() {
+        val prefs=HistoryPreferences();val tracker=PlaybackHistory(prefs);val other=PlaybackHistory(prefs)
+        other.merge(listOf(a));assertNotNull(tracker.match(a.packageName,listOf(a.title)))
+        other.merge(listOf(b));assertNull(tracker.match(a.packageName,listOf(a.title)))
+        assertNotNull(tracker.match(b.packageName,listOf(b.title)))
+        SettingsBackupGuard.enableAfterWriterIntegration()
+        SettingsBackupGuard.diagnosticRestore {
+            assertNull(tracker.match(b.packageName,listOf(b.title)))
+            prefs.edit().clear().apply()
+        }
+        assertNull(tracker.match(b.packageName,listOf(b.title)))
+    }
+    @Test fun catalogAndUnrelatedFeedRowsCannotClaimAPlaybackEvent() {
+        val prefs=HistoryPreferences();val history=PlaybackHistory(prefs)
+        for(p in listOf(a.copy(catalog=true),a.copy(watchingSource=false),a.copy(liveSports=true)))
+            assertFalse(PlaybackObservation.record(history,p,15_000,60_000,600_000,{ fail("false event");0L }))
+        assertTrue(prefs.all.isEmpty())
+    }
+
     @Test fun providerOnlyRowsAndTimestampsNeverBecomeLocalHistory() {
         val prefs=HistoryPreferences();val history=PlaybackHistory(prefs)
         assertTrue(history.merge(listOf(a,b),mode=local).isEmpty())
