@@ -1,6 +1,10 @@
 prettTV — native Android TV launcher
 
-All three layouts are implemented. C Balanced is the owner's selected TV Home. All layouts use persistent opaque top navigation; the current README images are actual 0.4.0 TV screenshots. Version 0.4.1 improves Home return and TCL shortcuts, adds Bluetooth on/off with state checks and double speaker-Mute through the existing authorized helper, repairs bounded discovery lookup/filter dead ends, and hardens app-removal/update recovery and Updates focus without redesigning Home. Physical shortcut and device-test limits remain in docs/validation.md.
+Version 0.7.0 (38) is a development candidate on codex/pretttv-070. It builds on the OLED, Instant Home and Programme Guide work through PR 9. All three layouts retain the top navigation bar. README captures are historical and labeled by version.
+
+The candidate preserves the current Home selection and app preferences. Warm returns, playback ordering, artwork, audio routing, browser recovery and local diagnostics need physical TV checks. See docs/validation.md for exact evidence. No 0.7.0 release or TV deployment is implied by a signed build.
+
+The original v0.6.2 ZIP contains outdated install and recovery scripts. See docs/installation.md for the workaround. Use tools/verify-release.py to package and verify new candidates before publishing.
 
 The repository is public at https://github.com/draco1738/prettTV. Releases include the pinned RBTV companion bundle; see docs/validation.md for versioned observations and remaining limits. Historical Git commits remain intact. Preserve Rivi's MIT attribution and history. Do not publish signing keys, account data, ADB identities, private preference backups, SDK/Gradle caches, or proprietary decompiled source.
 

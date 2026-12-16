@@ -6,6 +6,8 @@ Start with installation, then make the home screen your own. These guides descri
 
 ## Set up and use
 
+The [0.7.0 candidate](validation.md#070-candidate) adds [browser recovery, local diagnostics and audio checks](usage.md#home-diagnostics-and-browser-recovery). The download link above follows the published release.
+
 | Guide | What you will find |
 | :--- | :--- |
 | [Installation](installation.md) | Download the bundle, connect through ADB, choose Home, update or uninstall. |

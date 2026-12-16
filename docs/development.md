@@ -61,6 +61,22 @@ bash tests/restore/run.sh
 
 The installer tests use Windows PowerShell on Windows and Bash on Linux or macOS. Set `PRETTTV_TEST_SHELL=pwsh` for PowerShell 7. Before publishing, set `PRETTTV_TEST_BUNDLE` to the absolute path of the final ZIP and rerun the suite on both platforms. The optional test reads only the APKs and manifest from that archive. It executes the checkout's scripts, so also compare the four packaged scripts against the tested revision. Verify APK signatures separately.
 
+### Verify a release bundle
+
+Use a trusted checkout with Python 3.10+, Git Bash or Bash, PowerShell, JDK 17 and Android SDK Build Tools 35.0.0. Create a fresh candidate from the signed APK and the pinned companion. The parent directory must already exist. The command refuses to overwrite an existing output.
+
+```sh
+python -I -B tests/distribution/test_release_gate.py
+python -I -B tools/verify-release.py ../candidate-070 \
+  --apk launcher/app/build/outputs/apk/release/app-release.apk \
+  --companion ../RBTV-3.0.320.apk \
+  --build-tools "$ANDROID_HOME/build-tools/35.0.0"
+```
+
+The packager checks both APK signatures, package names, versions and debug flags with Android build tools. It pins both signers and the RBTV digest. It checks every checksum, verifies the embedded manifest and compares the bundled scripts against this checkout. The Bash and PowerShell installers run against simulated Android responses with the actual APKs as data. Recovery scenarios cover failed launches, lost connections, the wrong Android user, delayed crashes and rollback of the previous default. Only a successful check moves the bundle into the chosen output directory. Nothing is installed or published.
+
+To recheck an existing candidate, omit both APK arguments. Keep the JSON report with the candidate and record the source commit. Before publishing, verify the signed upgrade, physical remote, active audio route and Home return on a TV. The simulated checks do not authorize a live uninstall.
+
 ## Signing and updates
 
 Local release builds use the local debug key unless private release signing is configured. The public GitHub workflow also produces a **debug-signed** artifact. Neither can update an installation signed with a different key.
@@ -89,7 +105,7 @@ The in-app updater checks the latest stable release in **`draco1738/prettTV`**. 
 
 ```powershell
 ./tools/write-update-manifest.ps1 `
-    -Apk 'E:/Releases/prettTV-0.4.1.apk' `
+    -Apk 'E:/Releases/prettTV-0.7.0.apk' `
     -BuildTools 'E:/Android/Sdk/build-tools/35.0.0' `
     -Output 'E:/Releases/update-manifest.json'
 ```
@@ -100,7 +116,7 @@ This Windows helper uses `aapt2` and `apksigner` to inspect the APK, verifies th
 | --- | --- |
 | `schemaVersion` | `1` |
 | `packageName` | `dev.zane.pretttv` |
-| `versionCode` / `versionName` | The values inside the final signed APK; 0.4.1 uses code `20`. |
+| `versionCode` / `versionName` | The values inside the signed APK. The 0.7.0 candidate uses code `38`. |
 | `apkAsset` | Exact APK filename uploaded to the same release. |
 | `apkSha256` | SHA-256 of that exact APK. |
 | `signingCertificateSha256` | Its sole APK signing certificate's SHA-256. |

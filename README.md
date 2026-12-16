@@ -6,13 +6,25 @@
 
 [![Release](https://img.shields.io/github/v/release/draco1738/prettTV?style=flat&color=adc1b6)](https://github.com/draco1738/prettTV/releases/latest) [![Build](https://github.com/draco1738/prettTV/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/draco1738/prettTV/actions/workflows/build.yml) [![License: MIT](https://img.shields.io/badge/code-MIT-adc1b6)](LICENSE)
 
+### 0.7.0 candidate · Home and recovery
+
+This branch builds on the OLED Programme Guide. The [published release](https://github.com/draco1738/prettTV/releases/latest) and the screenshots below are older. The candidate still needs TV testing.
+
+- **Return to your shelf.** Home reuses the selected row and keeps a small set of visible images in memory while you watch. Visible artwork takes priority over nearby cards.
+- **Pick up the right episode.** Continue watching checks playback evidence before moving a title. Shared accounts can still report someone else's progress.
+- **Check the actual output.** Audio devices distinguishes connected hardware from the active media route. Speaker, Bluetooth and ARC changes require a matching readback.
+- **Recover TV Bro.** Hold OK on TV Bro or a supported browser shortcut, then open **App first aid**. Try **Restore cursor** before **Restart browser**. Both ask before interrupting the page.
+- **Check local performance.** Open **Settings → Support → Home diagnostics** for timing and crash information without an on-screen overlay.
+
+[Controls and limits](docs/usage.md#home-diagnostics-and-browser-recovery) · [Candidate checks](docs/validation.md#070-candidate) · [Package verification](docs/development.md#verify-a-release-bundle)
+
 ![prettTV 0.6.3 in C Balanced: enlarged Discover portraits beside the resume feature, one app row and compact Continue watching cards.](docs/screenshots/C-balanced-0.6.3.png)
 
 *C · Balanced 0.6.3 installed on the TCL TV, using actual available feeds. Three larger portraits sit beside the resume feature without changing the black theme or app row. A/B and Audio devices below retain their 0.5.1 captures; other images retain their stated historical versions. All are unedited device screenshots.*
 
 ## Make Home yours
 
-**Staged for 0.6.5:** a calmer Balanced Home with smaller hero controls, one Shuffle action, a finite app-row counter and direct All activity / This TV history filters. Hold OK on a title for compact Open/Resume, Watchlist and Hide actions, with advanced controls under More options. The redesigned Audio panel puts Bluetooth power and direct output choices together, marking only the verified selected route. These owner-approved changes are being prepared while the TV sleeps; device validation and installation remain pending. [Candidate scope and checks →](docs/oled-home-audio.md)
+Hold OK on a title for Open or Resume, Watchlist and Hide. Choose **More options** to correct recent viewing. Home retains the smaller hero controls, Shuffle, the finite app-row counter and the All activity / This TV filters introduced in the [0.6.5 candidate](docs/oled-home-audio.md).
 
 **New in 0.6.3:** larger Discover picture areas (240×360), consistent Standard/Larger sizing across prettTV, direct session Undo, truthful recommendation explanations and Not interested controls, and explicit on-TV settings backup/restore. Startup reliability now has full-repository and real Android slow-transport coverage. **529 JVM tests and 184 isolated Android checks passed**; detailed evidence and limits are in [Validation](docs/validation.md). [Controls and backup →](docs/usage.md#interface-size-undo-and-recommendations)
 

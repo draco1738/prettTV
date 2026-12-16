@@ -2,8 +2,35 @@
 
 [← prettTV](../README.md) · [Documentation](README.md) · [Run the checks](stability-testing.md)
 
-## OLED Home, title actions and audio candidate · 2026-11-12
+## 0.7.0 candidate
 
+**16 December 2026 · code 38 · [tested source](https://github.com/draco1738/prettTV/commit/de698755c00f41c61e1b718652f0b692c7858e36).** The candidate includes the changes through [PR 9](https://github.com/draco1738/prettTV/pull/9) and the [installer and recovery fixes](https://github.com/draco1738/prettTV/commit/1b4ad6a26c2be5fa7e5ea410a16fe880c6c656d7). The latest published release at the time of these checks was [v0.6.2](https://github.com/draco1738/prettTV/releases/tag/v0.6.2). No TV installation or release took place.
+
+| Local check | Result |
+| --- | --- |
+| Android build | Signed release, isolated stability app, Android test APK, test app and both web shortcuts assembled. |
+| JVM tests | 691 passed in 55 suites, with zero failures, errors or skips. |
+| Release lint | Zero errors. The app retained 29 prior warnings. Neither shortcut reported warnings. |
+| PC tools | 12 backup checks and 9 release packaging checks passed. A failed verification leaves the destination absent. |
+| Signed candidate | Android build tools verified both APK identities, versions and pinned v2 signing certificates. Manifest, checksums, scripts and embedded APKs matched. |
+| Install and restore | Simulated ADB with actual 0.7.0 payloads. Bash, Windows PowerShell 5.1 and PowerShell 7 each passed 10 installer tests. Windows denied symlink creation, so that case was skipped in each run. All 32 recovery scenarios and ADB status checks passed. |
+
+**Local artifact fingerprints**
+
+Launcher SHA-256 `0960a96de0d9bfd10299ba33a5960d3ecf32a4ee4b2564045503aab139b5e237`
+
+Bundle SHA-256 `fb3cada8329d89775dba39218b64e8221330cb22001d4b49348f519cdf0399bb`
+
+### Native checks still needed
+
+1. Use the isolated stability package first. Check all three layouts, large text, an app return to a late shelf, the first D-pad move, visible artwork after a long absence and image eviction under memory pressure. Reopen search with result 61 selected and repeat after removing that result.
+2. Compare the same device and workload before and after the update. Measure at least 30 warm returns and 30 directional moves. **Settings → Support → Home diagnostics** and the activity dump flag `--home-health` report median and 95th-percentile times without titles or provider identities. No physical speedup has been measured yet.
+3. Confirm that real episode changes and rewinds reorder the hero and both history rows. Test a preview, an unknown position, a stale provider timestamp, an offline return and two active sessions. Confirm hidden titles and manual corrections survive.
+4. With the TV idle, check Bluetooth headphones → speakers → headphones with the radio on. Unplug a device, verify ARC where available and test radio-off handoff and held volume. Compare audible output with the displayed route. Leave audio delays unchanged.
+5. Test both TV Bro actions, Cancel, saved tabs, real cursor movement and missing-browser behavior. Use disposable TV fixtures for uninstall and rollback failure tests.
+6. After an authorized signed upgrade in place, verify the package version and signer, retained preferences, selected Home, screensaver exit and remote. Keep the previous signed build and a tested settings backup available. Avoid forced downgrades or clearing data.
+
+## OLED Home, title actions and audio candidate · 2026-11-12
 Version 0.6.5 / code 34 implements the three owner-approved concepts in [candidate scope](oled-home-audio.md). [PR #7](https://github.com/draco1738/prettTV/pull/7) remains draft for native checks. Before title actions were added, CI on `0b52386` completed **628 JVM tests / 50 suites**, zero failures/errors/skips, release assembly and Android test APK compilation, with zero lint errors and no new lint warnings. Title actions add regression coverage for resume eligibility, bounded placement, Back without mutation, delayed provider refresh, held OK, Watchlist changes and advanced controls across A/B/C. The PR checks show the expanded candidate's outcome; the earlier pass does not validate these additions.
 
 The TV is asleep, so native execution, actual visual review, physical remote checks and live output verification are pending. No TV commands or installation were performed. A local Gradle attempt stalled in dependency-file reads and was stopped after CI passed; it is not counted as a local build pass. Historical device-test results below do not validate this candidate.

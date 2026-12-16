@@ -226,6 +226,20 @@ These filters stay on this TV and do not change the shared streaming account. Th
 
 If a title's viewing order is stale, hold OK → **I watched this most recently**. This corrects the local record without changing the streaming account. The [content guide](content-and-sports.md#continue-watching-and-the-large-feature) covers optional playback tracking and its limits.
 
+## Home diagnostics and browser recovery
+
+**If the pointer disappears**, hold OK on TV Bro, 7Movies or Globe TV and choose **App first aid → Restore cursor**. First try pressing Back once in TV Bro and tapping a direction. If that fails, **Reopen window** creates a fresh TV Bro window after confirmation. It can interrupt playback or lose an unsaved page. The control checks the browser activity and task before opening it. If the installed browser cannot be verified, use the on-screen manual steps.
+
+**Restart browser** requires a separate confirmation and the same authorized local connection as Force stop. It stops TV Bro and requests a relaunch. Neither option clears browser storage. Both shortcuts use TV Bro, so restarting the browser can also affect your other tabs.
+
+**Settings → Support → Home diagnostics** shows time to first draw, returns to Home, D-pad focus changes and frame duration. The 95th percentile helps spot occasional long waits. These times are measured inside the launcher. The D-pad measurement ends when drawing starts and excludes display and Bluetooth transmission latency. Home keeps up to 120 samples per interaction and 240 frames in memory, with no history of which buttons, apps or titles you used. On Android 11 and newer, Android can also supply counts of crashes and unresponsive exits among the last 16 recorded prettTV exits. Those counts can span versions. No diagnostic overlay, network upload or periodic polling is involved.
+
+**Home after a show.** When Android keeps Home alive, the selected shelf and a small set of already visible images can be reused. The image allowance is capped at 6 MiB and one sixteenth of the process heap, whichever is smaller. Memory pressure can discard it. After a process restart, Home rebuilds normally.
+
+**Continue watching** orders eligible shows and movies before applying the display limit. Activity from an app with no usable position cannot by itself create local resume progress. With stale or missing timestamps, a verified progress change can establish the order in which this TV saw updates. Shared progress can still arrive late. Use **More options → I watched this most recently** to correct a title, or switch to **This TV** for local viewing only.
+
+**Inputs → Audio devices** checks available devices independently of the selected media route. A paired headset may be disconnected. When direct routing is available, choose a connected output and wait for confirmation. The panel checks the route again after a change. No delay, mute or saved volume changes are part of output selection.
+
 ## Useful settings
 
 | Setting | What it controls |
