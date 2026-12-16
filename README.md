@@ -105,7 +105,9 @@ Hold OK to open, arrange or hide a shortcut, inspect App info, or request Force 
 
 ## Install prettTV
 
-You need **Android TV 8.0 / API 26 or newer**, a computer with Android platform-tools (`adb`), and a debugging connection authorized on the TV. The release bundle needs no build tools.
+You need **Android TV 8.0 / API 26 or newer**, Android platform-tools (`adb`) and a debugging connection authorized on the TV. The Bash bundle installer also uses Python 3. The release bundle needs no Android build tools.
+
+> **Using the v0.6.2 ZIP?** Its original installers look for an older filename, and its uninstall helper can miss a failed Home launch. [Use the corrected scripts or install the signed APK directly](docs/installation.md#v062-bundle-workaround).
 
 1. Download **`prettTV-<version>-with-RBTV.zip`** from [GitHub Releases](https://github.com/draco1738/prettTV/releases/latest) and extract it.
 2. Run `adb devices`, then use an entry listed as `device` in the command below. Run it from the extracted folder.

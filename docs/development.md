@@ -50,6 +50,17 @@ The commands run JVM tests, Android lint and the release build. Outputs:
 
 To install the APK you just built, run the root installer with **`-NoBuild`** on Windows or **`--no-build`** in Bash. RBTV is included by default; add **`-LauncherOnly`** / **`--launcher-only`** to skip it. See [Installation](installation.md#installer-options) for device selection and all supported flags.
 
+## Installer and recovery checks
+
+Run these from the repository root. The tests create temporary fixtures with simulated ADB commands. They do not require a TV.
+
+```sh
+python -B tests/distribution/test_installers.py
+bash tests/restore/run.sh
+```
+
+The installer tests use Windows PowerShell on Windows and Bash on Linux or macOS. Set `PRETTTV_TEST_SHELL=pwsh` for PowerShell 7. Before publishing, set `PRETTTV_TEST_BUNDLE` to the absolute path of the final ZIP and rerun the suite on both platforms. The optional test reads only the APKs and manifest from that archive. It executes the checkout's scripts, so also compare the four packaged scripts against the tested revision. Verify APK signatures separately.
+
 ## Signing and updates
 
 Local release builds use the local debug key unless private release signing is configured. The public GitHub workflow also produces a **debug-signed** artifact. Neither can update an installation signed with a different key.
