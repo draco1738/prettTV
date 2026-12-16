@@ -12,6 +12,7 @@ You need:
 
 - An Android TV running **Android 8.0 / API 26 or newer**.
 - Android platform-tools, with `adb` available in your terminal.
+- Python 3 on your PATH for the Bash bundle installer. Windows PowerShell reads the manifest directly.
 - A debugging connection authorized on the TV.
 
 Connect using the USB or network debugging method supported by your TV, accept its debugging prompt, then run:
@@ -22,9 +23,21 @@ adb devices
 
 Use a serial listed with the state **`device`**. If it says `unauthorized`, accept the TV's prompt before continuing. The examples below use `TV_SERIAL_FROM_ADB_DEVICES` as a placeholder for that serial or network address.
 
+### v0.6.2 bundle workaround
+
+The original v0.6.2 ZIP looks for an older APK. Its original `restore.sh` may also proceed after the replacement launcher fails to open. Avoid that helper. To keep both apps, replace `install.sh`, `install.ps1`, `restore.sh` and `adb/common.sh` together with the files from this checkout, keeping the same folder structure. Leave the manifest and both APKs as shipped.
+
+For just the launcher, verify the signed APK against the release's `SHA256SUMS.txt` and install it directly. Use this command only for a fresh installation or a compatible upgrade. If a newer version is already installed, keep it.
+
+```sh
+adb -s TV_SERIAL_FROM_ADB_DEVICES install -r prettTV-0.6.2.apk
+```
+
 ## 2. Install
 
-Open a terminal in the extracted bundle folder.
+Extract each version into a separate empty folder. The corrected scripts require one launcher APK and a matching `update-manifest.json`. They check the declared package, version, filename, signing fingerprint and APK checksum. The fingerprint check reads the manifest. Independent APK signature verification happens during release preparation. Download the complete bundle from the official release page.
+
+After installation, the scripts check the package and version reported by Android and wait for a successful launch response. If the version check fails, they stop before installing RBTV or opening Home.
 
 ### Windows · PowerShell
 
@@ -113,7 +126,9 @@ Choose the operation that matches your intent:
 | **`restore.sh`** | Verifies and opens another enabled Home, then uninstalls prettTV. | No |
 | **`restore.sh --stock-home`** | Enables the two Google TV Home packages used by this TCL setup, verifies and opens stock Home, then uninstalls prettTV. | No |
 
-**Select and verify a working replacement Home before uninstalling prettTV.** The Bash uninstall helper is included in the release bundle and source checkout:
+**Select and verify a working replacement Home before uninstalling prettTV.** The corrected helper targets Android user 0 only. It checks the replacement on screen before changing the default, then sends a Home request and checks that the replacement stays in front. If a check fails before removal, it leaves prettTV installed and tries to restore the previous default when safe. Packages enabled by `--stock-home` may stay enabled after a failure.
+
+Use the corrected Bash helper from this checkout or a bundle that includes these checks.
 
 ```sh
 # Use another Home that is already enabled.

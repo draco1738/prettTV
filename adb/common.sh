@@ -10,15 +10,18 @@ AUDIT=$ROOT/results/audit.jsonl
 
 pick_device() {
   if [ -n "${TV:-}" ]; then echo "$TV"; return; fi
-  local devs; devs=$(adb devices | awk 'NR>1 && $2=="device"{print $1}')
+  local devs
+  devs=$(adb devices </dev/null) || return 1
+  devs=$(awk 'NR>1 && $2=="device"{print $1}' <<<"$devs")
   local n; n=$(echo "$devs" | grep -c . || true)
   if [ "$n" -eq 1 ]; then echo "$devs"; return; fi
   echo "ERROR: set TV=<serial> (adb devices lists $n devices)" >&2; exit 1
 }
-TV=$(pick_device)
+TV=$(pick_device) || exit 1
 A=(adb -s "$TV")
 # adb shell forwards stdin; always give it /dev/null. Strip CRs.
-sh_() { "${A[@]}" shell "$@" </dev/null | tr -d '\r'; }
+# Keep pipefail local. Callers can still use short-reading pipelines such as grep -q.
+sh_() ( set -o pipefail; "${A[@]}" shell "$@" </dev/null | tr -d '\r' )
 prop() { sh_ getprop "$1"; }
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 note() { printf '   %s\n' "$*"; }
@@ -30,5 +33,9 @@ audit() {
   mkdir -p "$(dirname "$AUDIT")"
   printf '{"ts":"%s","device":"%s","action":"%s","detail":"%s","undo":"%s"}\n' "$(now_iso)" "$TV" "$1" "$2" "${3:-}" >> "$AUDIT"
 }
-current_home() { sh_ cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1; }
+current_home() {
+  local reply
+  reply=$(sh_ cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME) || return 1
+  printf '%s\n' "${reply##*$'\n'}"
+}
 home_candidates() { sh_ cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME; }
