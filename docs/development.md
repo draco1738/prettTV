@@ -99,13 +99,17 @@ The published prettTV releases use this certificate SHA-256:
 46fecddaaff65d9500c6cfddee90e07c6ca3fe7941c8a405829258b5e7ff9ded
 ```
 
+### Test Home performance
+
+The [isolated benchmark project](../bench/macrobenchmark/README.md) uses a separate app ID, a profileable build and an AndroidX runner. The normal launcher has no new benchmark dependency. Compare like-for-like runs on a dedicated device. Keep traces and device identifiers outside the repository.
+
 ### Publish updater metadata
 
-The in-app updater checks the latest stable release in **`draco1738/prettTV`**. It requires an **`update-manifest.json`** asset alongside the signed APK. Generate it from the final APK after choosing its release asset filename:
+The in-app updater defaults to the latest stable release in **`draco1738/prettTV`**. See [channel selection and staging](../tools/update-channels.md) for opt-in preview tags. It requires an **`update-manifest.json`** asset alongside the signed APK. Generate it from the final APK after choosing its release asset filename:
 
 ```powershell
 ./tools/write-update-manifest.ps1 `
-    -Apk 'E:/Releases/prettTV-0.7.0.apk' `
+    -Apk 'E:/Releases/prettTV-0.8.0.apk' `
     -BuildTools 'E:/Android/Sdk/build-tools/35.0.0' `
     -Output 'E:/Releases/update-manifest.json'
 ```
@@ -116,7 +120,7 @@ This Windows helper uses `aapt2` and `apksigner` to inspect the APK, verifies th
 | --- | --- |
 | `schemaVersion` | `1` |
 | `packageName` | `dev.zane.pretttv` |
-| `versionCode` / `versionName` | The values inside the signed APK. The 0.7.0 candidate uses code `38`. |
+| `versionCode` / `versionName` | The values inside the signed APK. The 0.8.0 candidate uses code `39`. |
 | `apkAsset` | Exact APK filename uploaded to the same release. |
 | `apkSha256` | SHA-256 of that exact APK. |
 | `signingCertificateSha256` | Its sole APK signing certificate's SHA-256. |

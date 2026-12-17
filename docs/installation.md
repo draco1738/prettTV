@@ -101,9 +101,9 @@ For an optional browser, see [TV Bro, ad blocking and remote voice](browser-and-
 
 ## Updates
 
-Starting with **prettTV 0.2.0**, an updater is available in Settings. In **0.5.0**, open **Settings → Support → Updates**:
+Open **Settings → Support → Updates**. The 0.8.0 development branch adds an optional channel selector. Stable is the default. Beta and Experimental each require confirmation. The launcher discards pending offers when you switch. Returning to Stable waits for a newer stable version code.
 
-1. Choose **Check now** to fetch the latest stable official release and read its notes. Home also makes at most one automatic check per day while visible; it does not open the update screen or download an APK automatically.
+1. Choose **Check now** for releases on your selected channel. Home also checks at most once a day while visible. It leaves the update screen closed and waits for you to request a download.
 2. Choose **Download**. The updater checks the official asset location, APK checksum, package ID, newer version and matching signing certificate. You can cancel the download.
 3. Choose **Install**. If Android asks, allow prettTV to install from this source, return, and choose Install again. Confirm or cancel in Android's installer.
 

@@ -6,17 +6,23 @@
 
 [![Release](https://img.shields.io/github/v/release/draco1738/prettTV?style=flat&color=adc1b6)](https://github.com/draco1738/prettTV/releases/latest) [![Build](https://github.com/draco1738/prettTV/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/draco1738/prettTV/actions/workflows/build.yml) [![License: MIT](https://img.shields.io/badge/code-MIT-adc1b6)](LICENSE)
 
-### 0.7.0 candidate · Home and recovery
+### 0.8.0 candidate · Personal Home
 
-This branch builds on the OLED Programme Guide. The [published release](https://github.com/draco1738/prettTV/releases/latest) and the screenshots below are older. The candidate still needs TV testing.
+Sharing streaming accounts? **Personal Home** can keep Continue watching focused on what you played on this TV. Hold OK on a title, open **More options → Whose title is this?** and choose **Mine** or **Not mine**. Turn on **Guest mode** when someone borrows the remote.
 
-- **Return to your shelf.** Home reuses the selected row and keeps a small set of visible images in memory while you watch. Visible artwork takes priority over nearby cards.
-- **Pick up the right episode.** Continue watching checks playback evidence before moving a title. Shared accounts can still report someone else's progress.
-- **Check the actual output.** Audio devices distinguishes connected hardware from the active media route. Speaker, Bluetooth and ARC changes require a matching readback.
-- **Recover TV Bro.** Hold OK on TV Bro or a supported browser shortcut, then open **App first aid**. Try **Restore cursor** before **Restart browser**. Both ask before interrupting the page.
-- **Check local performance.** Open **Settings → Support → Home diagnostics** for timing and crash information without an on-screen overlay.
+| From the couch | What happens |
+| --- | --- |
+| Hold OK on **Home** | Switch between up to six recent apps. Two quick Home presses also work when the TV delivers both. |
+| Type in **Search** | Apps appear first. Local playback, Watchlist and loaded catalogs join the results as the index finishes. |
+| Choose **Play / open** | Use a matching episode link when available. Choose a service manually to override the default for that title. |
+| Hold OK on an **Audio preset** | Remember the verified output for Headphones, Movies or Gaming. |
+| Open **Settings → Support** | Review storage, recover a browser, check diagnostics or restart in Safe Home. |
 
-[Controls and limits](docs/usage.md#home-diagnostics-and-browser-recovery) · [Candidate checks](docs/validation.md#070-candidate) · [Package verification](docs/development.md#verify-a-release-bundle)
+The OLED Programme Guide keeps its black tiles, single app row and compact controls. Focus gently moves the artwork within its frame. **Quiet** keeps it still. The optional moving clock has a preview and leaves the current screensaver selected.
+
+**Development build.** The [published release](https://github.com/draco1738/prettTV/releases/latest) and screenshots below are older. Physical TV validation is pending.
+
+[Controls and limits](docs/usage.md#personal-home) · [Candidate checks](docs/validation.md#080-candidate) · [Performance tests](bench/macrobenchmark/README.md) · [Update channels](tools/update-channels.md)
 
 ![prettTV 0.6.3 in C Balanced: enlarged Discover portraits beside the resume feature, one app row and compact Continue watching cards.](docs/screenshots/C-balanced-0.6.3.png)
 

@@ -4,12 +4,38 @@
 
 Choose a layout, arrange your apps and use the remote to move through your Home screen. The same apps, viewing history and feeds are available in all three layouts.
 
-> [!NOTE]
-> This page describes **0.6.3** source behavior. Actual checks, evidence and limitations are recorded by version in [Validation](validation.md); a control description is not a claim that every device or app supports it.
+The controls below describe the 0.8.0 development branch. [Validation](validation.md) separates local checks from physical TV observations.
 
-**Focus motion:** Settings → Home & apps → Focus motion offers Classic (the existing lift and artwork slide) or Quiet (a smaller 120 ms lift with still artwork). Classic remains the default. Both preserve the black cards, white focus outline and remote navigation. [Performance and memory behavior](lightweight-home.md).
+## Personal Home
 
-prettTV's OLED theme uses pure-black backgrounds and app tiles, black dialogs and buttons, with white text and a thin white focus outline. Brand marks and program artwork retain their color; the hero uses a compact Resume button that stays black when selected. The theme covers all three Home layouts and prettTV's own utility screens; it does not restyle streaming apps, Google voice results or Android Settings.
+Open **Settings → Shows & recommendations → Personal Home**. The default stays off. Turn it on to filter the hero and Continue watching by supported local playback and your explicit choices. The most recent viewing evidence sets the order. In **This TV only**, marking a title as yours still requires local playback to put it in the viewing row.
+
+- Hold OK on a title and choose **More options → Whose title is this?** Use **Mine** for a shared-account title you want to keep. **Not mine** also excludes that title from recommendations, Watchlist and playback tracking. These choices use the title across services, so two works with the same name can be grouped.
+- Choose **Use local playback** to undo a manual choice. Recover an excluded title through **Personal Home → Review exclusions**. The top-bar **Undo** reverses a recent change.
+- **Spoiler protection** starts on. Identifiable unstarted episodes and new episode alerts hide artwork, episode names in the synopsis and the description. The show name, episode number and available playback target remain usable. An already-started episode keeps its image. Providers that omit episode metadata or put spoilers in a show title can defeat this filter.
+- **Settings → Home & apps → Start Guest mode** replaces recommendations and personal rows with an alphabetical app library and app-only search. Use **Settings → End Guest mode** to return. Guest mode persists across restarts and has no PIN. Anyone with the remote can exit. It pauses prettTV recording and skips changes seen on the first fresh provider read after exit. Apps keep their own accounts and can send delayed history changes that prettTV cannot attribute to a person.
+
+## Search and resume
+
+Type part of an app, title, service, genre or year. The first results come from installed apps. A background worker searches the available local playback records, Watchlist, new episodes and loaded catalogs. Search does not sign into services, scrape their private libraries or sync a Google Watchlist.
+
+Selecting a card tries a matching destination in the installed app. Under **More options → Choose streaming service**, select a different source or explicitly prefer a verified alternative for this title. **Use automatic choice** removes that preference. A possible name match requires a manual choice. When a reliable direct link is unavailable, the app opens and you can find the title there. A streaming app still controls its final screen and playback.
+
+## Recent apps and focus
+
+Hold OK on the **Home** tab or open **Settings → Home & apps → Recent apps**. Two Home presses within about half a second also work if Android passes both intents to prettTV. The first press stays immediate. The switcher lists the six most recent eligible apps launched through prettTV and skips apps hidden from Your apps. It never installs a global remote listener or changes native volume controls.
+
+The Guide keeps text and controls anchored as focused landscape artwork moves slightly. Long titles can shrink within a narrow range before wrapping or truncation. **Settings → Home & apps → Focus motion → Quiet** keeps pictures still. Native Android animation settings are respected.
+
+## Audio, idle screen and recovery
+
+| Control | Use |
+| --- | --- |
+| **TV & audio → Audio devices → Audio presets** | Press OK to switch. Hold OK to save the verified current output. Headphones starts on Bluetooth, Movies on HDMI ARC and Gaming on TV speakers. A missing route stays unavailable. Mappings belong to this device. They leave audio delay, volume and Bluetooth power alone. |
+| **TV & audio → OLED screensaver** | Preview the clock with the TV’s time format. It moves each minute and can show a fresh local temperature. Weather stays hidden in Guest and Safe modes. Select the dream in Android settings separately if your TV exposes it. |
+| **Support → Smart cleanup** | Review storage below 1 GB or 10% free, apps last seen at least 30 days ago, and measurable caches of 100 MB or more. Unknown usage stays unknown. Other apps open Android App info. Clearing prettTV artwork requires confirmation and only removes the unchanged files reviewed. |
+| **Support → Safe Home** | Use a lightweight grid of installed apps without personal rows, feeds or artwork. Choose **Exit Safe Home** to retry. Three confirmed early crashes in two minutes also trigger it. A background kill does not qualify. This is separate from the double-confirmed stock restore. |
+| **Support → Updates** | Stable is the default. Beta and Experimental require opt-in. Returning to Stable waits for a newer version code. Read the [channel rules](../tools/update-channels.md) before switching. |
 
 ## Choose a layout
 
