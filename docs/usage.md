@@ -254,7 +254,7 @@ If a title's viewing order is stale, hold OK → **I watched this most recently*
 
 ## Home diagnostics and browser recovery
 
-**If the pointer disappears**, hold OK on TV Bro, 7Movies or Globe TV and choose **App first aid → Restore cursor**. First try pressing Back once in TV Bro and tapping a direction. If that fails, **Reopen window** creates a fresh TV Bro window after confirmation. It can interrupt playback or lose an unsaved page. The control checks the browser activity and task before opening it. If the installed browser cannot be verified, use the on-screen manual steps.
+**If the pointer disappears**, hold OK on TV Bro, WMovies or Globe TV and choose **App first aid → Restore cursor**. First try pressing Back once in TV Bro and tapping a direction. If that fails, **Reopen window** creates a fresh TV Bro window after confirmation. It can interrupt playback or lose an unsaved page. The control checks the browser activity and task before opening it. If the installed browser cannot be verified, use the on-screen manual steps.
 
 **Restart browser** requires a separate confirmation and the same authorized local connection as Force stop. It stops TV Bro and requests a relaunch. Neither option clears browser storage. Both shortcuts use TV Bro, so restarting the browser can also affect your other tabs.
 

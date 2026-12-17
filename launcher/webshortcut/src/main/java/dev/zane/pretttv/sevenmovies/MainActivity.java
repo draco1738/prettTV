@@ -13,7 +13,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        Intent browser = new Intent(Intent.ACTION_VIEW, Uri.parse("https://7movies.ac/discover"))
+        Intent browser = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wmovies.cc/"))
                 .setComponent(new ComponentName(
                         "com.phlox.tvwebbrowser",
                         "com.phlox.tvwebbrowser.activity.main.MainActivity"))

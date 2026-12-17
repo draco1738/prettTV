@@ -151,7 +151,7 @@ The installers keep other launchers in place and leave Home selection and option
 
 [Installation and connection help](docs/installation.md) · [RBTV provenance and limits](docs/companion-apps.md)
 
-**Optional website apps:** [Globe TV](launcher/globetv/README.md) and [7Movies](launcher/webshortcut/README.md) add separate dark tiles that open their websites in TV Bro. They use your existing browser sessions and filtering, and are installed separately from prettTV.
+**Optional website apps:** [Globe TV](launcher/globetv/README.md) and [WMovies](launcher/webshortcut/README.md) add separate dark tiles that open their websites in TV Bro. They use your existing browser sessions and filtering, and are installed separately from prettTV.
 
 ### Already using prettTV?
 

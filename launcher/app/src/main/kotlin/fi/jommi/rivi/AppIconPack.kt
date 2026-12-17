@@ -19,9 +19,9 @@ object AppIconPack {
         "com.cbs.ott" to "paramount-plus-light", "com.peacocktv.peacockandroid" to "peacock-light",
         "tv.pluto.android" to "pluto-tv", "com.hulu.livingroomplus" to "hulu", "com.nordvpn.android" to "nordvpn",
         "com.hbo.hbonow" to "hbo-light", "com.wbd.stream" to "hbo-light")
-    fun render(context:Context,pkg:String,w:Int,h:Int):Bitmap? {
+    fun render(context:Context,pkg:String,w:Int,h:Int,installedLabel:String):Bitmap? {
         if(pkg=="com.disney.disneyplus")return renderDisney(context,w,h)
-        DarkAppGlyphs.render(pkg)?.let { source ->
+        DarkAppGlyphs.render(pkg,installedLabel)?.let { source ->
             val output=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
             val canvas=Canvas(output);canvas.drawColor(PrettTvColors.SURFACE)
             val ratio=minOf(w*.78f/source.width,h*.68f/source.height)
@@ -65,8 +65,8 @@ object AppIconPack {
         }
 
     /** Tight transparent brand mark for the Library's shared surface and separate label. */
-    fun libraryMark(context:Context,pkg:String):Bitmap? = try {
-        val utility=DarkAppGlyphs.render(pkg)
+    fun libraryMark(context:Context,pkg:String,installedLabel:String):Bitmap? = try {
+        val utility=DarkAppGlyphs.render(pkg,installedLabel)
         if(utility!=null)utility else if(pkg=="com.disney.disneyplus") {
             val mark=context.getDrawable(R.drawable.ic_disney_dark)!!
             val ratio=minOf(224f/mark.intrinsicWidth,72f/mark.intrinsicHeight)

@@ -13,8 +13,8 @@ android {
         applicationId = "dev.zane.pretttv.sevenmovies"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // Reuse the launcher project's local signing configuration; never bundle its credentials.

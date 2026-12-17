@@ -127,7 +127,7 @@ class AppRepository(private val context: Context) {
             }
             f.delete()
         }
-        val packed=AppIconPack.render(context,e.packageName,w,h)
+        val packed=AppIconPack.render(context,e.packageName,w,h,e.label)
         val raw = packed ?: render(e, w, h) ?: return null
         if(packed==null)darkTile(e,raw)
         val bmp = rounded(raw, r); raw.recycle()
@@ -136,10 +136,13 @@ class AppRepository(private val context: Context) {
         return bmp
     }
 
-    fun cacheName(e: AppEntry, w: Int, h: Int, r: Float) = "pretttv-icons9_${e.key.replace('/', '_')}_${e.versionCode}_${w}x${h}r${r.toInt()}.png"
+    fun cacheName(e: AppEntry, w: Int, h: Int, r: Float): String {
+        val revision = if (e.packageName == "dev.zane.pretttv.sevenmovies") 10 else 9
+        return "pretttv-icons${revision}_${e.key.replace('/', '_')}_${e.versionCode}_${w}x${h}r${r.toInt()}.png"
+    }
 
     /** Library keeps a real installed icon inside a common dark tile, never a full bright banner. */
-    fun loadLibraryMark(e:AppEntry):Bitmap? = AppIconPack.libraryMark(context,e.packageName) ?: try {
+    fun loadLibraryMark(e:AppEntry):Bitmap? = AppIconPack.libraryMark(context,e.packageName,e.label) ?: try {
         val component=e.intent.component
         if(component==null)null else {
             val installed=pm.getActivityInfo(component,0).loadIcon(pm)

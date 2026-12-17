@@ -15,8 +15,8 @@ android {
         applicationId = "dev.zane.pretttv"
         minSdk = 26
         targetSdk = 34
-        versionCode = 39
-        versionName = "0.8.0"
+        versionCode = 40
+        versionName = "0.8.1"
         testInstrumentationRunner = "fi.jommi.rivi.StabilityInstrumentation"
     }
 
