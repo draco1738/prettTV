@@ -2,7 +2,7 @@
 
 An optional, independent Android TV app entry that opens [Globe TV's United States page](https://globetv.app/tv?country=united-states) in [TV Bro](https://github.com/truefedex/tv-bro). It appears as **Globe TV** in the TV app library. This is an unofficial website shortcut, not an app provided by Globe TV and not a standalone streaming player.
 
-The shortcut requests no permissions, makes no network requests itself, and has no background services or URL logging. It opens TV Bro and immediately finishes. TV Bro supplies the website rendering, remote controls, cookies and browser filtering. The shortcut does not change the default Home app or replace the existing 7Movies shortcut.
+The shortcut requests no permissions, makes no network requests itself, and has no background services or URL logging. It opens TV Bro and immediately finishes. TV Bro supplies the website rendering, remote controls, cookies and browser filtering. The shortcut does not change the default Home app or replace the existing WMovies shortcut.
 
 ## Use
 
@@ -34,6 +34,6 @@ Signing reuses the parent project's untracked `signing.properties` or its existi
 
 The November 3, 2026 build passed lint with zero errors and warnings. Its signature and permission-free manifest were verified. The signed 21,444-byte APK installed on the TCL and its pulled-back copy matched SHA-256 `29420f2876f08d15f4e6360f275ca62d05dcd88a41f8f62113eee572273e1eaf`. The tile launched from Library and Your apps into the correct United States page in TV Bro. The browser address and existing three-tab strip were inspected after both launches; no extra tab appeared. Home returned to prettTV with the hero focused. The website page rendered, but individual channel playback was not tested.
 
-Launching the website alone does not verify channel playback, every country or all browser features. The shortcut's same-tab handoff follows the existing TV Bro 2.1.6 integration used by the [7Movies shortcut](../webshortcut/README.md). See the [versioned validation record](../../docs/validation.md) for current results and limitations.
+Launching the website alone does not verify channel playback, every country or all browser features. The shortcut's same-tab handoff follows the existing TV Bro 2.1.6 integration used by the [WMovies shortcut](../webshortcut/README.md). See the [versioned validation record](../../docs/validation.md) for current results and limitations.
 
 Globe TV and TV Bro names belong to their respective owners. This shortcut does not imply their endorsement.

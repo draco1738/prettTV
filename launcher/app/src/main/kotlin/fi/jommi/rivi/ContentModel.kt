@@ -33,10 +33,12 @@ data class HomeContent(val watching: List<Program> = emptyList(), val suggestion
     val presentationArtwork:Map<String,PresentationArtwork> = emptyMap(),
     val viewingHistoryMode:ViewingHistoryMode = ViewingHistoryMode.COMBINED,
     // Initial discovery may fill/re-rank until ordinary catalog loading finishes, not artwork.
-    val discoverySettled:Boolean = true) {
+    val discoverySettled:Boolean = true,
+    // Personal Home must never fill an empty personal hero with a shared suggestion.
+    val personalHome:Boolean = false) {
     val visibleWatching: List<Program> get() = watching.filter { it.titleKey !in hiddenWatchingTitles }
     val feature: Program? get() = watching.filter { it.titleKey !in hiddenHeroTitles }.maxByOrNull { it.engagedAt }
-        ?: if(viewingHistoryMode==ViewingHistoryMode.COMBINED)suggestions.firstOrNull { it.titleKey !in hiddenHeroTitles } else null
+        ?: if(viewingHistoryMode==ViewingHistoryMode.COMBINED && !personalHome)suggestions.firstOrNull { it.titleKey !in hiddenHeroTitles } else null
 }
 
 object ContentPolicy {
@@ -67,6 +69,18 @@ object ContentPolicy {
 }
 
 enum class HomeLayout(val label: String) {
-    CINEMA("A · Cinema"), QUIET("B · Quiet"), BALANCED("C · Balanced");
-    companion object { fun parse(value: String?) = entries.firstOrNull { it.name == value } ?: BALANCED }
+    CINEMA("A · Cinema"), QUIET("B · Quiet"), BALANCED("C · Balanced"), DESK("After Hours");
+
+    companion object {
+        /** Existing shortcuts use both single-letter and enum names. Unknown launch
+         * extras must not silently switch someone away from a saved layout. */
+        fun fromIntent(value:String?):HomeLayout?=when(value?.trim()?.uppercase(Locale.ROOT)) {
+            "A","CINEMA" -> CINEMA
+            "B","QUIET" -> QUIET
+            "C","BALANCED" -> BALANCED
+            "D","DESK","AFTER HOURS" -> DESK
+            else -> null
+        }
+        fun parse(value:String?):HomeLayout=fromIntent(value) ?: DESK
+    }
 }

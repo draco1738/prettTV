@@ -40,7 +40,8 @@ def main():
              "PresentationArtworkResolver", "TvmazeArtworkParser", "BalancedArtworkPolicy",
              "RecommendationPolicy", "CatalogSnapshot", "SharedFeedSnapshot", "OfflineSnapshotStore",
              "EpisodeCatalog", "SportsCatalog", "SportsModel", "PersonalizationStore", "PersonalizationPolicy",
-             "PlaybackHistory", "ProviderPlaybackPolicy", "ViewingHistoryMode", "ProgramPresentation", "SettingsBackupGuard"]
+             "PlaybackHistory", "ProviderPlaybackPolicy", "ViewingHistoryMode", "ProgramPresentation", "SettingsBackupGuard",
+             "PersonalHome", "HomeModes"]
     source = REPO / "launcher/app/src/main/kotlin/fi/jommi/rivi"
     sources = [source / f"{name}.kt" for name in names]
     sources += [REPO / "launcher/app/src/stability/kotlin/fi/jommi/rivi/CardFocusTestActivity.kt"]

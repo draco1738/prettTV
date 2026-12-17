@@ -45,6 +45,31 @@ Require `SOFTWARE REVIEW PASS` and instrumentation success. The suite covers rem
 
 Home-reset timings compare injected UI-thread work in a populated fixture with a full rebuild. They do not measure physical remote transport latency. Discovery tests invoke the registered receiver callback and exercise real Activity stop/start; they do not impersonate an OS-protected package broadcast or uninstall an owner's app.
 
+## 0.8.0 Home and recovery
+
+Use a dedicated test device or an agreed idle session. Capture the serial, installed package, version code, signer, current Home, selected audio route and screensaver locally. Do not commit viewing records, real account screenshots, serials or personal preferences. Stop if the target is ambiguous, playback is active or the installed signer differs. Leave the owner’s remote and accessibility settings alone.
+
+After the isolated stability app and test APK are present, this subset runs against the test package only.
+
+```sh
+adb -s TV_SERIAL shell am instrument -w -r -e personalHomeOnly true dev.zane.pretttv.stability.test/fi.jommi.rivi.StabilityInstrumentation
+```
+
+Require the per-case results, final **PERSONAL HOME PASS** count and successful instrumentation completion. Run the full isolated suite as well. Validate the following on the exact signed build before promotion.
+
+| Check | Pass condition |
+| --- | --- |
+| Guest session | Enter Guest mode with personal results open earlier. Reopen Search, sleep and resume, then restart Home. No prior query, titles, Undo or recent apps appear. End the session and confirm original settings, Watchlist and playback evidence survived. |
+| Viewing order | An observed episode moves to the front across providers. A shared-account update alone cannot displace it in This TV only. Mark a title Not mine, undo it, then verify restoration through Review exclusions. |
+| Direct play | Verify the actual title, episode and provider after selection. A missing destination opens the provider or reports unavailable. An unverified alternative requires a deliberate choice. |
+| Artwork and focus | Check A, B and C at both interface sizes. A hidden episode exposes no synopsis, thumbnail or previous card image. Started episodes stay recognizable. Quiet motion leaves artwork fixed. |
+| Physical remote | Single Home returns immediately. Check double Home and the hold-OK fallback. Hold left and right to both ends. Back dismisses the switcher. Repeat the volume, mute, dedicated keys and Settings checks with the existing helper configuration. |
+| Audio and idle | Confirm each available preset with actual sound and route readback. Disconnect a device and verify failure is explicit. Check the clock preview and minute change. Confirm the prior system dream still runs. |
+| Recovery | Enter and exit Safe Home without changing Home role or user data. Run crash fixtures only on the isolated package. Verify Smart cleanup shows unknowns and that Cancel preserves files. |
+| Upgrade and recovery plan | Preserve the signed previous build and settings export. Test matching and mismatched channel metadata offline. Exercise refusal paths before any authorized update. Do not assume Android accepts an in-place downgrade. Use Safe Home or a higher-code corrective build if rollback would require deleting data. |
+| Performance | Run the [benchmark comparison](../bench/macrobenchmark/README.md) and a one-hour navigation and lifecycle soak. Record timing, failed inputs, memory trend and any crash or ANR. |
+
+
 ## Build checks
 
 Use **JDK 17**, **Android SDK 34** and **build-tools 35.0.0**:

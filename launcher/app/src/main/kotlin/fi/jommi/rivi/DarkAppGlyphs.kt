@@ -32,12 +32,14 @@ internal object DarkAppGlyphs {
         "com.roku.web.trc" to Mark("Roku","play",0xFFB690F5.toInt()),
         "com.nousguide.android.rbtv" to Mark("Red Bull","play",0xFFFF5858.toInt()),
         "com.tubitv" to Mark("Tubi","play",0xFFFFDE55.toInt()),
-        "com.limelight" to Mark("Moonlight","game"),
-        "dev.zane.pretttv.sevenmovies" to Mark("7Movies","play")
+        "com.limelight" to Mark("Moonlight","game")
     )
 
-    fun render(pkg:String):Bitmap? {
-        val mark=marks[pkg] ?: return null
+    fun render(pkg:String, installedLabel:String):Bitmap? {
+        // The website shortcut keeps its component across renames so saved positions survive updates.
+        val mark = if (pkg == "dev.zane.pretttv.sevenmovies") {
+            Mark(installedLabel.ifBlank { "Movies" }, "play")
+        } else marks[pkg] ?: return null
         val output=Bitmap.createBitmap(224,72,Bitmap.Config.ARGB_8888)
         val c=Canvas(output)
         val p=Paint(Paint.ANTI_ALIAS_FLAG).apply {

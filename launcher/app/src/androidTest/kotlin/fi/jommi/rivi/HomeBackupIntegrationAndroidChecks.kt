@@ -35,6 +35,7 @@ internal object HomeBackupIntegrationAndroidChecks {
             stores.values.forEach { check(it.edit().clear().commit()) }
             check(stores.getValue("home").edit().putBoolean("discovery",false).putBoolean("weatherEnabled",false)
                 .putBoolean("tvPermissionAsked",true).putString("layout",HomeLayout.BALANCED.name)
+                .putBoolean(HomeLayoutSelection.APPLIED,true)
                 .putString("interfaceSize",HomeInterfaceSize.STANDARD.name).commit())
             LocalSettingsBackup.Slot.entries.forEach { File(folder,it.filename).delete() }
             val activity=instrumentation.startActivitySync(Intent(context,MainActivity::class.java)

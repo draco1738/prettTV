@@ -30,6 +30,7 @@ internal object AppUpdater {
     enum class Phase { IDLE, CHECKING, AVAILABLE, CURRENT, DOWNLOADING, READY, INSTALLING, FAILED, RECOVERY_REQUIRED }
     data class State(val phase: Phase = Phase.IDLE, val message: String = "Check for an official prettTV update.", val release: UpdateRelease? = null, val progress: Int = -1)
     @Volatile var state = State(); private set
+    @Volatile var channel = UpdateChannel.STABLE; private set
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor { task -> Thread(task, "prettTV-updates").apply { isDaemon = true } }
     private val generation = AtomicLong()
@@ -42,7 +43,6 @@ internal object AppUpdater {
     private val installLock = Any()
     @Volatile private var installCommitted = false
     private const val PREFS = "official_release_updates"
-    private const val RELEASE_API = "https://api.github.com/repos/draco1738/prettTV/releases/latest"
 
     fun listen(owner: Any, listener: (State) -> Unit) { listeners[owner] = listener; listener(state) }
     fun unlisten(owner: Any) { listeners.remove(owner) }
@@ -59,10 +59,11 @@ internal object AppUpdater {
             runCatching { File(app.cacheDir, "official-updates").listFiles()?.filter { it.extension == "part" }?.forEach { it.delete() } }
         }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        channel = UpdateChannel.fromId(runCatching { prefs.getString("channel", null) }.getOrNull())
         val installed = installed(context)
         val restored = runCatching { parseStored(JSONObject(prefs.getString("release", "") ?: "")) }.getOrNull()
-        if (restored != null && UpdatePolicy.manifestError(restored, context.packageName, version(installed), fingerprints(installed)) == null) {
-            state = State(Phase.AVAILABLE, "Version ${restored.versionName} is available. Check again for the latest release notes.", restored)
+        if (restored != null && UpdatePolicy.manifestError(restored, context.packageName, version(installed), fingerprints(installed), channel) == null) {
+            state = State(Phase.AVAILABLE, "${channel.label} ${restored.versionName} · build ${restored.versionCode} is available.", restored)
         }
         // Installer callbacks can outlive the Activity or process. Keep their outcome readable.
         val result = prefs.getString("install_result", null)
@@ -71,6 +72,24 @@ internal object AppUpdater {
             prefs.edit().remove("install_result").apply()
         }
         restoreInstallation(context)
+    }
+
+    fun canChangeChannel() = state.phase !in setOf(Phase.CHECKING, Phase.DOWNLOADING, Phase.INSTALLING, Phase.RECOVERY_REQUIRED)
+
+    /** Called on the main thread only after an explicit selection in Updates. */
+    fun selectChannel(context: Context, selected: UpdateChannel) {
+        initialize(context)
+        if (channel == selected || !canChangeChannel()) return
+        generation.incrementAndGet()
+        val app = context.applicationContext
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("channel", selected.id).remove("release").remove("last_attempt").apply()
+        channel = selected
+        executor.execute {
+            runCatching { File(app.cacheDir, "official-updates").listFiles()
+                ?.filter { it.extension == "part" || it.extension == "apk" }?.forEach { it.delete() } }
+        }
+        publish(State(message = "${selected.label} selected. Check now to look for a newer build."))
     }
 
     private fun restoreInstallation(context:Context) {
@@ -110,38 +129,37 @@ internal object AppUpdater {
         val token = generation.incrementAndGet()
         homeCheck = !manual
         deadline = SystemClock.elapsedRealtime() + 120_000L
-        val previous = state.release
-        publish(State(Phase.CHECKING, "Checking official GitHub releases…", previous))
+        val selected = channel
+        publish(State(Phase.CHECKING, "Checking ${selected.label} releases…", state.release))
         work = executor.submit {
             try {
-                val releaseJson = JSONObject(readText(RELEASE_API, 512 * 1024, token))
-                require(!releaseJson.optBoolean("draft") && !releaseJson.optBoolean("prerelease")) { "The latest release is not a stable release." }
-                val assets = releaseJson.getJSONArray("assets")
-                val urls = HashMap<String, String>()
-                for (i in 0 until assets.length()) {
-                    val item = assets.getJSONObject(i)
-                    urls[item.getString("name")] = item.getString("browser_download_url")
+                val limit = if (selected.isPreview) 2 * 1024 * 1024 else 512 * 1024
+                val entry = UpdateListing.select(selected, readText(selected.apiUrl, limit, token))
+                if (entry == null) {
+                    checked(app, token, State(Phase.CURRENT, "No ${selected.label} build in the latest ${UpdateChannel.RECENT_LIMIT} releases."))
+                    return@submit
                 }
-                val manifestUrl = urls["update-manifest.json"] ?: throw IOException("This release does not include updater verification metadata yet. Your installed app is unchanged.")
-                require(UpdatePolicy.officialAsset(manifestUrl, "update-manifest.json")) { "The release metadata location is invalid." }
-                val metadata = JSONObject(readText(manifestUrl, 32 * 1024, token))
-                require(metadata.getInt("schemaVersion") == 1) { "This updater cannot read the release metadata version." }
-                val filename = metadata.getString("apkAsset")
-                val release = UpdateRelease(metadata.getString("packageName"), metadata.getLong("versionCode"), metadata.getString("versionName"), filename,
-                    metadata.getString("apkSha256"), metadata.getString("signingCertificateSha256"), urls[filename] ?: "", releaseJson.optString("body").take(24_000))
+                val release = entry.readManifest(readText(entry.manifestUrl, 32 * 1024, token))
                 val info = installed(app)
-                if (release.packageName == app.packageName && release.versionCode <= version(info)) {
-                    ensureCurrent(token)
-                    prefs.edit().remove("release").apply()
-                    deliver(token, State(Phase.CURRENT, "You’re up to date. Installed version: ${info.versionName}."))
+                UpdatePolicy.metadataError(release, app.packageName, fingerprints(info), selected)?.let { throw IOException(it) }
+                if (release.versionCode <= version(info)) {
+                    checked(app, token, State(Phase.CURRENT, "No newer ${selected.label} build. Installed ${info.versionName} · build ${version(info)}."))
                 } else {
-                    UpdatePolicy.manifestError(release, app.packageName, version(info), fingerprints(info))?.let { throw IOException(it) }
-                    ensureCurrent(token)
-                    prefs.edit().putString("release", stored(release).toString()).apply()
-                    deliver(token, State(Phase.AVAILABLE, "Version ${release.versionName} is available. Downloading is optional.", release))
+                    checked(app, token, State(Phase.AVAILABLE, "${selected.label} ${release.versionName} · build ${release.versionCode} is available.", release))
                 }
             } catch (_: CancellationException) { /* Explicit cancellation already updates the UI. */ }
-            catch (error: Exception) { deliver(token, State(Phase.FAILED, readable(error, "Couldn’t check for updates."), previous)) }
+            catch (error: Exception) { checked(app, token, State(Phase.FAILED, readable(error, "Couldn’t check for updates."))) }
+        }
+    }
+
+    // Persist only after the same cancellation/generation check as the visible result.
+    private fun checked(app: Context, token: Long, result: State) {
+        main.post {
+            if (generation.get() != token) return@post
+            val editor = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            if (result.release != null) editor.putString("release", stored(result.release).toString()) else editor.remove("release")
+            editor.apply()
+            publish(result)
         }
     }
 
@@ -157,7 +175,7 @@ internal object AppUpdater {
             try {
                 updateDirectory(app)
                 val installed = installed(app)
-                UpdatePolicy.manifestError(release, app.packageName, version(installed), fingerprints(installed))?.let { throw IOException(it) }
+                UpdatePolicy.manifestError(release, app.packageName, version(installed), fingerprints(installed), channel)?.let { throw IOException(it) }
                 val net = open(release.apkUrl, token)
                 try {
                     val length = net.contentLengthLong
@@ -282,7 +300,7 @@ internal object AppUpdater {
     private fun verifyArchive(context: Context, release: UpdateRelease, file: File, token: Long) {
         require(file.isFile && file.length() in 1..UpdatePolicy.MAX_APK_BYTES) { "The downloaded APK is missing or invalid. Download it again." }
         val info = installed(context)
-        UpdatePolicy.manifestError(release, context.packageName, version(info), fingerprints(info))?.let { throw IOException(it) }
+        UpdatePolicy.manifestError(release, context.packageName, version(info), fingerprints(info), channel)?.let { throw IOException(it) }
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input -> val buffer = ByteArray(32 * 1024); while (true) { ensureCurrent(token); val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) } }
         val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, signatureFlags()) ?: throw IOException("Android could not read the downloaded APK.")
@@ -296,9 +314,9 @@ internal object AppUpdater {
 
     private fun open(url: String, token: Long): HttpURLConnection {
         var address = url
-        repeat(6) {
+        repeat(6) { hop ->
             ensureCurrent(token)
-            require(UpdatePolicy.allowedDownloadHost(address)) { "The download redirected to an unsupported host." }
+            require(UpdatePolicy.allowedDownloadHost(address, redirected = hop > 0)) { "The download redirected to an unsupported host." }
             val request = URL(address).openConnection() as HttpURLConnection
             connection = request
             request.connectTimeout = 8_000; request.readTimeout = 12_000; request.instanceFollowRedirects = false

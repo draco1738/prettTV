@@ -40,7 +40,9 @@ class StabilityInstrumentation:Instrumentation() {
     private var readabilityOnly=false
     private var settingsBackupOnly=false
     private var startupReliabilityOnly=false
+    private var personalHomeOnly = false
     override fun onCreate(arguments:Bundle?) {
+        personalHomeOnly=arguments?.getString("personalHomeOnly")=="true"
         settingsKeysOnly=arguments?.getString("settingsKeysOnly")=="true"
         forceStopOnly=arguments?.getString("forceStopOnly")=="true"
         visualPolishOnly=arguments?.getString("visualPolishOnly")=="true"
@@ -62,6 +64,13 @@ class StabilityInstrumentation:Instrumentation() {
         try {
             check(targetContext.packageName=="dev.zane.pretttv.stability") { "Refusing to run against the production Home" }
             fun test(name:String,body:()->Unit) { body();passed++;sendStatus(0,Bundle().apply { putString("stream","PASS $name\n") }) }
+            if (personalHomeOnly) {
+                LiveSearchChecks.run(this, ::test)
+                SmartCleanupAndroidChecks.run(this, ::test)
+                SafeHomeAndroidChecks.run(this, ::test)
+                finish(Activity.RESULT_OK,Bundle().apply { putString("stream","PERSONAL HOME PASS: $passed Android tests\n");putInt("passed",passed) })
+                return
+            }
             if(readabilityOnly || settingsBackupOnly || startupReliabilityOnly) {
                 if(readabilityOnly)AppReadabilitySizingAndroidChecks.run(this,::test)
                 if(settingsBackupOnly) {
@@ -306,6 +315,9 @@ class StabilityInstrumentation:Instrumentation() {
                     }.commit())
                 }
             }
+            LiveSearchChecks.run(this, ::test)
+            SmartCleanupAndroidChecks.run(this, ::test)
+            SafeHomeAndroidChecks.run(this, ::test)
             CardFocusAndroidChecks.run(this, ::test)
             SettingsKeyAndroidChecks.run(this, ::test)
             HomeFeatureAndroidChecks.run(this, ::test)

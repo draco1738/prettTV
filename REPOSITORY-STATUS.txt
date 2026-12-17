@@ -1,8 +1,8 @@
 prettTV — native Android TV launcher
 
-Version 0.7.0 (38) is a development candidate on codex/pretttv-070. It builds on the OLED, Instant Home and Programme Guide work through PR 9. All three layouts retain the top navigation bar. README captures are historical and labeled by version.
+Version 0.8.0 (39) is a development candidate on codex/pretttv-080, based on codex/pretttv-070. It builds on the OLED, Instant Home and Programme Guide work through PR 9. All three layouts retain the top navigation bar. README captures are historical and labeled by version.
 
-The candidate preserves the current Home selection and app preferences. Warm returns, playback ordering, artwork, audio routing, browser recovery and local diagnostics need physical TV checks. See docs/validation.md for exact evidence. No 0.7.0 release or TV deployment is implied by a signed build.
+The candidate preserves the current Home selection and app preferences. Warm returns, playback ordering, artwork, audio routing, browser recovery and local diagnostics need physical TV checks. See docs/validation.md for exact evidence. No 0.8.0 release or TV deployment is implied by a signed build.
 
 The original v0.6.2 ZIP contains outdated install and recovery scripts. See docs/installation.md for the workaround. Use tools/verify-release.py to package and verify new candidates before publishing.
 

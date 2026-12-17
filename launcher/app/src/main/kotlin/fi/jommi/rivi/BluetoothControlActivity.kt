@@ -3,6 +3,7 @@ package fi.jommi.rivi
 import android.app.Activity
 import android.app.NotificationManager
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -128,10 +129,31 @@ class BluetoothControlActivity:Activity() {
     private companion object { const val SHORTCUT_MESSAGES_REQUEST=73 }
 }
 
+private fun localAudioPresets(context:Context):AudioOutputPresets {
+    val app=context.applicationContext
+    // Mappings belong to this TV's hardware, outside portable settings and radio ownership.
+    val store=app.getSharedPreferences("audio-output-presets",Context.MODE_PRIVATE)
+    fun paused()=HomeModes.paused(app) || StockRecoveryStore.paused(app) ||
+        SettingsBackupGuard.busy || SettingsBackupGuard.recoveryRequired
+    return AudioOutputPresets(
+        read={ preset -> runCatching { store.getString(preset.name,null) }.getOrNull() },
+        write={ preset,target ->
+            SettingsBackupGuard.writeResult(false) {
+                if(paused())false else {
+                    store.edit().putString(preset.name,target.name).apply()
+                    store.getString(preset.name,null)==target.name
+                }
+            }
+        },
+        paused=::paused,
+    )
+}
+
 /** Stable controls: selection describes a verified route; focus only describes remote position. */
 @SuppressLint("ViewConstructor")
-internal class BluetoothControlView(context:android.content.Context,private val change:(Boolean?)->Unit,
-    manage:()->Unit,close:()->Unit,enableMessages:()->Unit={},changeOutput:(TvAudioOutput)->Unit={}):LinearLayout(context) {
+internal class BluetoothControlView(context:Context,private val change:(Boolean?)->Unit,
+    manage:()->Unit,close:()->Unit,enableMessages:()->Unit={},changeOutput:(TvAudioOutput)->Unit={},
+    private val presets:AudioOutputPresets=localAudioPresets(context)):LinearLayout(context) {
     private val scale=AppReadability.referenceScale(context)
     private fun px(value:Int)=(value*scale+.5f).toInt().coerceAtLeast(1)
     private var state=BluetoothControlSession.State()
@@ -175,6 +197,35 @@ internal class BluetoothControlView(context:android.content.Context,private val 
             }
         }
     }
+    private val presetHelp="OK to switch · Hold OK to save the current output"
+    private val presetHint=label(presetHelp,20,AppActionStyle.MUTED).apply {
+        tag="audio-preset-hint"
+        accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val presetButtons=AudioPreset.entries.associateWith { preset ->
+        action("audio-preset-${preset.name.lowercase()}",preset.title) {
+            val choice=presets.describe(preset,state.audio,state.enabled,state.working)
+            if(choice.canApply)changeOutput(choice.output)
+            else presetHint.text=choice.detail
+        }.apply {
+            setOnLongClickListener {
+                val result=presets.remember(preset,state.audio,state.enabled,state.working)
+                bindPresets()
+                presetHint.text=result
+                true
+            }
+            setOnFocusChangeListener { _,focused -> if(focused)presetHint.text=presetHelp }
+        }
+    }
+    private fun bindPresets() {
+        for((preset,button) in presetButtons) {
+            val choice=presets.describe(preset,state.audio,state.enabled,state.working)
+            val label="${preset.title}  ·  ${choice.output.label}"
+            button.text=label
+            button.contentDescription="$label. ${choice.detail}. Hold OK to save the current output."
+            button.alpha=if(choice.canApply || choice.current || state.working)1f else .72f
+        }
+    }
     private val messagesNotice=label("",20,AppActionStyle.MUTED).apply {
         tag="bluetooth-messages-notice";visibility=GONE;setText(R.string.bluetooth_messages_notice)
     }
@@ -206,6 +257,10 @@ internal class BluetoothControlView(context:android.content.Context,private val 
         addView(output,LayoutParams(-1,-2).apply { topMargin=px(6);bottomMargin=px(18) })
         outputButtons.values.forEach { addView(it,LayoutParams(-1,-2).apply { bottomMargin=px(8) }) }
         addView(feedback,LayoutParams(-1,-2).apply { topMargin=px(8);bottomMargin=px(8) })
+        divider()
+        addView(label("Audio presets",30),LayoutParams(-1,-2))
+        addView(presetHint,LayoutParams(-1,-2).apply { topMargin=px(6);bottomMargin=px(8) })
+        presetButtons.values.forEach { addView(it,LayoutParams(-1,-2).apply { bottomMargin=px(4) }) }
         addView(manageButton,LayoutParams(-1,-2).apply { topMargin=px(20);bottomMargin=px(12) })
         addView(messagesNotice,LayoutParams(-1,-2).apply { bottomMargin=px(8) })
         addView(messagesButton,LayoutParams(-1,-2))
@@ -213,7 +268,7 @@ internal class BluetoothControlView(context:android.content.Context,private val 
         updateFocusLinks();bind(state)
     }
     private fun updateFocusLinks() {
-        val buttons=(listOf(toggle)+outputButtons.values+listOf(manageButton,messagesButton,closeButton)).filter { it.visibility==VISIBLE }
+        val buttons=(listOf(toggle)+outputButtons.values+presetButtons.values+listOf(manageButton,messagesButton,closeButton)).filter { it.visibility==VISIBLE }
         buttons.forEachIndexed { i,button ->
             button.nextFocusLeftId=button.id;button.nextFocusRightId=button.id
             button.nextFocusUpId=buttons[(i-1).coerceAtLeast(0)].id
@@ -232,6 +287,8 @@ internal class BluetoothControlView(context:android.content.Context,private val 
     }
     fun bind(value:BluetoothControlSession.State) {
         state=value
+        bindPresets()
+        presetHint.text=presetHelp
         radioIcon.bind(value)
         val radio=when(value.enabled) { true->"Bluetooth is on";false->"Bluetooth is off";null->value.message }
         toggle.text=when { value.working->context.getString(R.string.bluetooth_working);value.enabled==true->"On";value.enabled==false->"Off";else->"Check" }

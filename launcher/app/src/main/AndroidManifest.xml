@@ -12,6 +12,7 @@
 
     <!-- Package visibility (Android 11+): we must declare what we query. -->
     <queries>
+        <intent><action android:name="android.settings.DREAM_SETTINGS" /></intent>
         <package android:name="com.android.tv.settings" />
         <package android:name="com.earthcam.earthcamtv.android" />
         <intent>
@@ -48,6 +49,15 @@
         <activity android:name=".UpdateActivity" android:exported="false"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode|locale|layoutDirection|density|fontScale|smallestScreenSize" />
         <activity android:name=".AppFirstAidActivity" android:exported="false" />
+        <activity android:name=".SmartCleanupActivity" android:exported="false" />
+        <activity android:name=".OledClockPreviewActivity" android:exported="false" android:noHistory="true" />
+        <service android:name=".OledClockDreamService" android:label="@string/oled_clock_name"
+            android:permission="android.permission.BIND_DREAM_SERVICE" android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
         <activity android:name=".SettingsBackupActivity" android:exported="false"
             android:screenOrientation="landscape" />
         <activity android:name=".AppForceStopActivity" android:exported="false" android:theme="@style/Theme.PrettTvActionContext" />

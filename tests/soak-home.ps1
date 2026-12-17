@@ -4,7 +4,7 @@ param(
     [int]$Port=5037,
     [ValidateRange(3600,43200)][int]$DurationSeconds=3600,
     [ValidateRange(30,600)][int]$SampleIntervalSeconds=120,
-    [ValidateSet('CINEMA','QUIET','BALANCED')][string]$Layout,
+    [ValidateSet('CINEMA','QUIET','BALANCED','DESK')][string]$Layout,
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 $ErrorActionPreference='Stop'

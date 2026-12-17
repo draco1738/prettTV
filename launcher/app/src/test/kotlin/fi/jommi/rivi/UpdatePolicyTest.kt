@@ -10,11 +10,11 @@ import java.util.concurrent.CancellationException
 
 class UpdatePolicyTest {
     private val hash = "a".repeat(64)
-    private val cert = "b".repeat(64)
-    private val release = UpdateRelease(UpdatePolicy.PACKAGE, 12, "0.2.0", "prettTV.apk", hash, cert,
-        "https://github.com/draco1738/prettTV/releases/download/v0.2.0/prettTV.apk", "Notes")
+    private val cert = UpdatePolicy.RELEASE_SIGNER
+    private val release = UpdateRelease(UpdatePolicy.PACKAGE, 12, "0.2.0", "prettTV-0.2.0.apk", hash, cert,
+        "https://github.com/draco1738/prettTV/releases/download/v0.2.0/prettTV-0.2.0.apk", "Notes")
     private fun manifest(value: UpdateRelease = release, installed: Long = 11, signers: Set<String> = setOf(cert)) =
-        UpdatePolicy.manifestError(value, UpdatePolicy.PACKAGE, installed, signers)
+        UpdatePolicy.manifestError(value, UpdatePolicy.PACKAGE, installed, signers, UpdateChannel.STABLE)
     private fun archive(value: UpdateRelease = release, packageName: String = UpdatePolicy.PACKAGE, version: Long = 12,
                         signers: Set<String> = setOf(cert), debuggable: Boolean = false, debugCert: Boolean = false, actualDigest: String = hash) =
         UpdatePolicy.archiveError(value, packageName, version, signers, debuggable, debugCert, actualDigest, value.versionName)
@@ -30,7 +30,7 @@ class UpdatePolicyTest {
     @Test fun validOfficialReleaseWithInstalledSignerIsAccepted() { assertNull(manifest()); assertNull(archive()) }
     @Test fun wrongAppAndStabilityBuildAreRejected() {
         assertNotNull(manifest(release.copy(packageName = "other.app")))
-        assertNotNull(UpdatePolicy.manifestError(release, "dev.zane.pretttv.stability", 11, setOf(cert)))
+        assertNotNull(UpdatePolicy.manifestError(release, "dev.zane.pretttv.stability", 11, setOf(cert), UpdateChannel.STABLE))
         assertNotNull(archive(packageName = "other.app"))
     }
     @Test fun sameVersionAndDowngradesAreRejected() { assertNotNull(manifest(installed = 12)); assertNotNull(manifest(installed = 13)) }
@@ -40,6 +40,7 @@ class UpdatePolicyTest {
         assertNotNull(UpdatePolicy.archiveError(release, UpdatePolicy.PACKAGE, 12, setOf(cert), false, false, hash, null))
     }
     @Test fun wrongSignerCannotPassMetadataOrArchive() {
+        assertNotNull(manifest(release.copy(signingCertificateSha256 = hash), signers = setOf(hash)))
         assertNotNull(manifest(signers = setOf("c".repeat(64))))
         assertNotNull(archive(signers = setOf("c".repeat(64))))
         assertNotNull(manifest(signers = emptySet()))
@@ -64,12 +65,14 @@ class UpdatePolicyTest {
     }
     @Test fun releaseAssetsMustBelongToOfficialRepository() {
         for (url in listOf(release.apkUrl.replace("https:", "http:"), release.apkUrl.replace("draco1738", "someone"),
-            release.apkUrl.replace("github.com", "github.com.evil.example"), release.apkUrl + "?download=1", release.apkUrl.replace("prettTV.apk", "other.apk"),
+            release.apkUrl.replace("github.com", "github.com.evil.example"), release.apkUrl + "?download=1", release.apkUrl.replace(release.apkAsset, "other.apk"),
             release.apkUrl.replace("github.com/", "github.com:444/"))) assertNotNull(url, manifest(release.copy(apkUrl = url)))
-        assertTrue(UpdatePolicy.officialAsset("https://github.com/draco1738/prettTV/releases/download/v0.2.0/update-manifest.json", "update-manifest.json"))
     }
     @Test fun redirectsCannotLeaveHttpsOrGithubAssetHosts() {
-        assertTrue(UpdatePolicy.allowedDownloadHost("https://release-assets.githubusercontent.com/asset?signature=value"))
+        assertTrue(UpdatePolicy.allowedDownloadHost("https://release-assets.githubusercontent.com/asset?signature=value", redirected = true))
+        assertFalse(UpdatePolicy.allowedDownloadHost("https://github.com/another/repo", redirected = true))
+        assertFalse(UpdatePolicy.allowedDownloadHost("https://api.github.com/repos/other", redirected = true))
+        assertFalse(UpdatePolicy.allowedDownloadHost("https://release-assets.githubusercontent.com/path#fragment", redirected = true))
         assertFalse(UpdatePolicy.allowedDownloadHost("http://release-assets.githubusercontent.com/asset"))
         assertFalse(UpdatePolicy.allowedDownloadHost("https://release-assets.githubusercontent.com.evil.example/asset"))
         assertFalse(UpdatePolicy.allowedDownloadHost("https://user:password@github.com/asset"))

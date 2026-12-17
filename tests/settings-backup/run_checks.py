@@ -49,6 +49,7 @@ classpath = [host_runtime, gson, jar("kotlin-stdlib-2.1.0.jar"), jar("annotation
 source = repo / "launcher/app/src/main/kotlin/fi/jommi/rivi"
 files = [source / name for name in (
     "LocalSettingsTransfer.kt", "SettingsBackupGuard.kt", "LocalSettingsBackup.kt", "PortableSettingsBackup.kt",
+    "ContentModel.kt", "HomeLayoutSelection.kt", "DeskPins.kt",
     "SettingsBackupActivity.kt", "HomeInterfaceSize.kt", "AppReadability.kt",
 )]
 files.append(repo / "launcher/app/src/test/kotlin/fi/jommi/rivi/SettingsBackupChecks.kt")

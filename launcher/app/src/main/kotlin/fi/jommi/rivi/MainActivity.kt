@@ -4,8 +4,6 @@ package fi.jommi.rivi
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.*
 import android.content.res.Configuration
@@ -22,6 +20,12 @@ import java.util.Date
 
 /** Three native compositions sharing Rivi's app discovery, preferences and arrangement model. */
 class MainActivity : Activity() {
+    private val recovery = SafeHomeController(this)
+    private val doubleHome = DoubleHome()
+    private val quickSwitcher = QuickSwitcher(this)
+    private var switchAfterResume = false
+    private val guest get() = HomeModes.guest(this)
+    private val spoilers get() = settings.getBoolean("protectEpisodes", true)
     private lateinit var prefs: Prefs
     private lateinit var repo: AppRepository
     private lateinit var contentRepo: ContentRepository
@@ -44,8 +48,10 @@ class MainActivity : Activity() {
     private var homeStatus:TextView?=null
     private var appActionPanel:Dialog?=null
     private val settingsDialogs=mutableSetOf<AlertDialog>()
-    private var searchPanel:HomeSearchPanel?=null
-    private val searchState=HomeSearchState()
+    private val settingsPanel = HomeSettingsController(this, settingsDialogs) { backupDeparted }
+    private val liveSearch by lazy {
+        HomeSearchCoordinator(this, Handler(loader.looper), ui, ::orderedApps, { content }, { settingsSuspended }, ::launch, ::openProgram)
+    }
     private var deferActiveRefresh=false
     private var providerRefreshPending=false
     private var pausedForContent=false
@@ -72,7 +78,10 @@ class MainActivity : Activity() {
     private var lastContentFocus:View?=null
     private var navigationBar:View?=null
     private var navigationSelection="nav-home"
-    private var layout = HomeLayout.BALANCED
+    private var layout = HomeLayout.DESK
+    private var deskStage: AfterHoursStage? = null
+    private var deskSelection: String? = null
+    private val desk get() = layout == HomeLayout.DESK && !guest
     private var content = HomeContent()
     private var apps = emptyList<AppEntry>()
     private var inputs: AppEntry? = null
@@ -100,11 +109,11 @@ class MainActivity : Activity() {
     private var showAnchor: View? = null
     private val focusables = LinkedHashMap<String, View>()
     private val horizontalRows=LinkedHashMap<String,HorizontalScrollView>()
-    private data class FocusRow(val container:ViewGroup,val cards:List<View>)
     private val windowedRows=LinkedHashMap<String,WindowedRow>()
     private val windowedPrograms=HashMap<String,List<Program>>()
     private val focusRows=HashMap<View,FocusRow>()
     private val rowMotion=HashMap<HorizontalScrollView,ValueAnimator>()
+    private val navigation = HomeRowNavigation(rowMotion) { scrollDirection = it }
     private data class Viewport(val focus:String?=null,val y:Int=0,val rows:Map<String,Int> = emptyMap(),val contentFocus:String?=null)
     private var pendingViewport:Viewport?=null
     private var viewportRevision=0
@@ -138,6 +147,7 @@ class MainActivity : Activity() {
     private val homeScroll=ViewTreeObserver.OnScrollChangedListener { scheduleArtworkScan() }
     private val homeFocus=ViewTreeObserver.OnGlobalFocusChangeListener { _,next ->
         if(next!=null)health.focusChanged()
+        if(next!=null && (next.tag as? String)?.startsWith("favorite-")==true)deskStage?.rememberApp(next)
         if(next?.tag is String && !(next.tag as String).startsWith("nav-"))lastContentFocus=next
         if(next!=null && deferredRows.any { key->rowSections[key]?.let { !descendant(next,it) }==true })
             ui.post { if(visible && !isFinishing && !isDestroyed)refreshProviderRows() }
@@ -153,7 +163,7 @@ class MainActivity : Activity() {
     private val bgColor = PrettTvColors.BACKGROUND
     private fun px(n:Int) = (n*scale+.5f).toInt()
     private val wide get() = layout==HomeLayout.BALANCED
-    private val inner get() = if(wide)BalancedHomeLayout.WIDTH else 1808
+    private val inner get() = if(desk)1768 else if(wide)BalancedHomeLayout.WIDTH else 1808
     private val balancedFont get() = resources.configuration.fontScale
     private val interfaceSize get() = AppReadability.dimensions(this).size
     private val discovery get() = settings.getBoolean("discovery",true)
@@ -162,10 +172,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
+        window.decorView.visibility=View.VISIBLE
+        if (recovery.start()) return
+        if (!guest && state==null && intent?.isHomeDelivery() == true) doubleHome.press(SystemClock.elapsedRealtime())
         SettingsBackupGuard.enableAfterWriterIntegration()
         prefs=Prefs(this); repo=AppRepository(this); artwork=ArtworkLoader(this)
         personal.onUndoChanged={ ui.post { if(!isFinishing && !isDestroyed)updateUndoAction() } }
-        layout=HomeLayout.parse(settings.getString("layout",null))
+        layout=HomeLayoutSelection.read(settings,settingsGeneration,migrate = !HomeModes.paused(this))
         applyIntent(intent)
         scale=resources.displayMetrics.widthPixels/1920f
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bgColor))
@@ -173,7 +186,7 @@ class MainActivity : Activity() {
         contentRepo=newContentRepository()
         weatherRepo=WeatherRepository(this) { updateWeatherHeader() }
         render(reset=true)
-        if(checkSelfPermission("android.permission.READ_TV_LISTINGS")!=android.content.pm.PackageManager.PERMISSION_GRANTED && !settings.getBoolean("tvPermissionAsked",false)) {
+        if(!guest && checkSelfPermission("android.permission.READ_TV_LISTINGS")!=android.content.pm.PackageManager.PERMISSION_GRANTED && !settings.getBoolean("tvPermissionAsked",false)) {
             editSettings { it.putBoolean("tvPermissionAsked",true) }
             requestPermissions(arrayOf("android.permission.READ_TV_LISTINGS"),41)
         }
@@ -183,7 +196,9 @@ class MainActivity : Activity() {
         if(Build.VERSION.SDK_INT>=33)registerReceiver(packageReceiver,filter,Context.RECEIVER_NOT_EXPORTED) else registerReceiver(packageReceiver,filter)
     }
     override fun onStart() {
-        super.onStart(); visible=true
+        super.onStart()
+        if (recovery.active) return
+        visible=true
         health.start(returningFromStop,if(returningFromStop)SystemClock.uptimeMillis() else createdAt)
         window.decorView.viewTreeObserver.apply {
             addOnGlobalFocusChangeListener(homeFocus)
@@ -191,7 +206,7 @@ class MainActivity : Activity() {
         }
         returnArt=emptySet()
         ui.removeCallbacks(releaseBackgroundArt)
-        AppUpdater.checkWhenHomeVisible(this)
+        if (!guest) AppUpdater.checkWhenHomeVisible(this)
         RbtvHandoffService.cancel()
         registerReceiver(tickReceiver,IntentFilter(Intent.ACTION_TIME_TICK).apply { addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED) })
         updateClock()
@@ -206,6 +221,11 @@ class MainActivity : Activity() {
         ui.postDelayed(retryArtwork,30_000)
     }
     override fun onStop() {
+        recovery.stop()
+        if (recovery.active) { super.onStop(); return }
+        quickSwitcher.dismiss()
+        doubleHome.reset()
+        switchAfterResume=false
         health.stop()
         window.decorView.viewTreeObserver.apply {
             removeOnGlobalFocusChangeListener(homeFocus)
@@ -218,7 +238,7 @@ class MainActivity : Activity() {
         settingsKeys.reset()
         appShortcutKeys.reset()
         AppUpdater.cancelHomeCheck()
-        visible=false; contentRepo.stop(); weatherRepo.stop(); artwork.cancel(); unregisterReceiver(tickReceiver)
+        visible=false; deskStage?.pause(); contentRepo.stop(); weatherRepo.stop(); artwork.cancel(); unregisterReceiver(tickReceiver)
         iconEpoch++;iconsReleased=iconsReleased || iconsLoading;iconsLoading=false
         ui.postDelayed(releaseBackgroundArt,30_000)
         appActionPanel?.dismiss(); appActionPanel=null
@@ -226,11 +246,12 @@ class MainActivity : Activity() {
         teamLoadingDialog?.dismiss(); teamLoadingDialog=null
         stopRowMotion(); cancelArtworkScan(); ui.removeCallbacks(retryArtwork); ui.removeCallbacks(retryApps); cardArt.forEach { it.request.cancel() }
         ui.removeCallbacks(resumeSettings)
-        if(!settingsSuspended)(currentFocus?.tag as? String)?.let { focus -> editSettings { it.putString("focus",focus) } }
+        if(!HomeModes.paused(this) && !settingsSuspended)(currentFocus?.tag as? String)?.let { focus -> editSettings { it.putString("focus",focus) } }
         super.onStop()
     }
     override fun onTrimMemory(level:Int) {
         super.onTrimMemory(level)
+        if (recovery.active) return
         // UI_HIDDEN is not critical pressure: preserve the short app-return path for 30 seconds.
         if(level==ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)artwork.trimTo(3*1024*1024)
         else if(level>=ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level==ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
@@ -238,7 +259,7 @@ class MainActivity : Activity() {
         else if(level==ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)artwork.trimTo(3*1024*1024)
     }
     @Deprecated("Deprecated in Java")
-    override fun onLowMemory() { super.onLowMemory();releaseArtwork(!visible) }
+    override fun onLowMemory() { super.onLowMemory();if (!recovery.active) releaseArtwork(!visible) }
     // Measure the outgoing viewport before Android hides the window. These are references
     // to the existing view tree, with a small ceiling independent of the decoder LRU.
     private fun captureReturnArt():Set<Bitmap> {
@@ -250,6 +271,7 @@ class MainActivity : Activity() {
             if(!bitmap.isRecycled && card.getGlobalVisibleRect(bounds))budget.offer(bitmap,bitmap.allocationByteCount)
         }
         (currentFocus as? PrettTvCard)?.let(::keep)
+        deskStage?.retain(budget)
         cardArt.forEach { keep(it.card) }
         appCards.values.forEach { cards->cards.forEach(::keep) }
         return budget.contents()
@@ -261,6 +283,7 @@ class MainActivity : Activity() {
     private fun trimArtwork(all:Boolean,keep:Set<Bitmap>) {
         iconEpoch++;iconsLoading=false
         if(all)artwork.cancel()
+        deskStage?.trim(all,keep)
         artwork.trimTo(0)
         val bounds=Rect()
         cardArt.forEach { item->if(item.card.art !in keep && (all || !item.card.getGlobalVisibleRect(bounds))) {
@@ -278,6 +301,8 @@ class MainActivity : Activity() {
         iconsReleased=true
     }
     override fun onPause() {
+        recovery.stop()
+        if (recovery.active) { super.onPause(); return }
         pausedForContent=true;stopRowMotion()
         health.resetInput()
         returnArt=captureReturnArt()
@@ -285,7 +310,10 @@ class MainActivity : Activity() {
         super.onPause()
     }
     override fun onResume() {
-        super.onResume(); pausedForContent=false
+        super.onResume()
+        if (recovery.active) { recovery.resume(); return }
+        pausedForContent=false
+        if (switchAfterResume && appDiscoveryComplete) showRecentApps()
         returnArt=emptySet()
         returningFromStop=false
         // Audio devices is translucent: returning from it can resume Home without onStart.
@@ -310,13 +338,52 @@ class MainActivity : Activity() {
             }
         }
     }
-    override fun onDestroy() { personal.onUndoChanged=null; searchPanel?.dismiss();searchPanel=null; generation++; ui.removeCallbacksAndMessages(null); unregisterReceiver(packageReceiver); background.removeCallbacksAndMessages(null); loader.quitSafely(); contentRepo.close(); weatherRepo.close(); artwork.close(); super.onDestroy() }
-    override fun onConfigurationChanged(newConfig:Configuration) { super.onConfigurationChanged(newConfig); render() }
+    override fun onDestroy() {
+        recovery.close()
+        if (!recovery.active) {
+            backupDeparted=true
+            settingsPanel.dismissAll()
+            personal.onUndoChanged=null
+            liveSearch.dismiss()
+            quickSwitcher.dismiss()
+            generation++
+            unregisterReceiver(packageReceiver)
+            contentRepo.close()
+            weatherRepo.close()
+            artwork.close()
+        }
+        ui.removeCallbacksAndMessages(null)
+        background.removeCallbacksAndMessages(null)
+        loader.quitSafely()
+        super.onDestroy()
+    }
+    override fun onConfigurationChanged(newConfig:Configuration) {
+        recovery.stop()
+        super.onConfigurationChanged(newConfig)
+        if (!recovery.active) render()
+    }
+    private fun Intent.isHomeDelivery() = action == Intent.ACTION_MAIN && hasCategory(Intent.CATEGORY_HOME)
     override fun onNewIntent(i:Intent?) {
         super.onNewIntent(i)
-        searchPanel?.dismiss();searchPanel=null
-        val configureLayout=i?.hasExtra("layout")==true
-        applyIntent(i)
+        if (recovery.active) { recovery.home(); return }
+        if (quickSwitcher.showing && i?.isHomeDelivery() == true && !i.hasExtra("layout")) {
+            quickSwitcher.dismiss()
+            doubleHome.reset()
+            return
+        }
+        if (i?.isHomeDelivery() == true && !guest && !i.hasExtra("layout")) {
+            val second = doubleHome.press(SystemClock.elapsedRealtime())
+            if (second && !settingsSuspended) {
+                liveSearch.dismiss()
+                appActionPanel?.dismiss()
+                settingsPanel.dismissAll()
+                switchAfterResume=true
+                if (visible && !pausedForContent && appDiscoveryComplete) showRecentApps()
+                return
+            }
+        } else doubleHome.reset()
+        liveSearch.dismiss()
+        val configureLayout=applyIntent(i)
         val warmHomeIntent = returningFromStop && ready &&
             i?.action == Intent.ACTION_MAIN && i.hasCategory(Intent.CATEGORY_HOME)
         if (configureLayout) {
@@ -328,29 +395,35 @@ class MainActivity : Activity() {
     }
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults)
-        if(requestCode==41 && visible)startContent()
+        if(!recovery.active && requestCode==41 && visible)startContent()
     }
-    private fun applyIntent(i:Intent?) {
-        i?.getStringExtra("layout")?.let { value ->
-            val choice=HomeLayout.parse(value.uppercase(java.util.Locale.ROOT))
-            if(editSettings { it.putString("layout",choice.name) })layout=choice
-            i.removeExtra("layout")
-        }
+    private fun applyIntent(i:Intent?):Boolean {
+        if(i?.hasExtra("layout")!=true)return false
+        val choice=HomeLayout.fromIntent(i.getStringExtra("layout"))
+        // Never replay a Guest request when the owner activity is recreated.
+        i.removeExtra("layout")
+        if(choice==null || HomeModes.paused(this) || !editSettings { HomeLayoutSelection.select(it,choice) })return false
+        layout=choice
+        return true
     }
 
     private fun editSettings(change:(SharedPreferences.Editor)->Unit):Boolean =
         SettingsBackupGuard.tryWrite(settingsGeneration) { settings.edit().also(change).apply() }
 
-    private fun newContentRepository()=ContentRepository(this) { value ->
-        if(!settingsSuspended)SettingsBackupGuard.tryWrite(settingsGeneration) {
-            val removed=personal.consumePlaybackHistory(value.watching,settingsGeneration)
-            val filtered=withTitlePreferences(value)
-            if(filtered!=content || removed>0) {
-                val statusOnly=removed==0 && filtered.copy(refreshing=content.refreshing,refreshFailed=content.refreshFailed,offline=content.offline)==content
-                content=filtered
-                if(statusOnly)updateHomeStatus() else refreshProviderRows()
+    private fun newContentRepository():ContentRepository {
+        val modeGeneration=HomeModes.generation(this)
+        return ContentRepository(this) { value ->
+            if(!settingsSuspended && !HomeModes.paused(this) && modeGeneration==HomeModes.generation(this))SettingsBackupGuard.tryWrite(settingsGeneration) {
+                val removed=personal.consumePlaybackHistory(value.watching,settingsGeneration,modeGeneration)
+                val filtered=withTitlePreferences(value)
+                if(filtered!=content || removed>0) {
+                    if (deskSelection != null && desk && AfterHoursModel.moreRecent(content,filtered)) deskSelection=null
+                    val statusOnly=removed==0 && filtered.copy(refreshing=content.refreshing,refreshFailed=content.refreshFailed,offline=content.offline)==content
+                    content=filtered
+                    if(statusOnly)updateHomeStatus() else refreshProviderRows()
+                }
+                if(removed>0)Toast.makeText(this,"Started watching · removed from Watchlist. Undo is in the top bar.",Toast.LENGTH_LONG).show()
             }
-            if(removed>0)Toast.makeText(this,"Started watching · removed from Watchlist. Undo is in the top bar.",Toast.LENGTH_LONG).show()
         }
     }
 
@@ -358,9 +431,9 @@ class MainActivity : Activity() {
         backupDeparted=true;generation++;iconEpoch++;iconsLoading=false;dirty=true
         ui.removeCallbacks(retryApps);background.removeCallbacksAndMessages(null)
         contentRepo.stop();weatherRepo.stop()
-        searchPanel?.dismiss();searchPanel=null
+        liveSearch.dismiss()
         appActionPanel?.dismiss();appActionPanel=null
-        settingsDialogs.toList().forEach { it.dismiss() };settingsDialogs.clear()
+        settingsPanel.dismissAll()
     }
 
     private fun openSettingsBackup() {
@@ -383,7 +456,7 @@ class MainActivity : Activity() {
             contentRepo.close();contentRepo=newContentRepository()
             content=HomeContent();dirty=true
         }
-        val savedLayout=HomeLayout.parse(settings.getString("layout",null))
+        val savedLayout=HomeLayoutSelection.read(settings,settingsGeneration,migrate = !HomeModes.paused(this))
         if(changed || layout!=savedLayout) { layout=savedLayout;render(reset=true) }
         if(SettingsBackupGuard.recoveryRequired) {
             AlertDialog.Builder(this).setTitle("Local settings need recovery")
@@ -392,12 +465,14 @@ class MainActivity : Activity() {
                 .setNegativeButton("Close",null).showReadable()
             return
         }
-        weatherRepo.start()
+        if (!guest) weatherRepo.start()
         if(dirty || apps.isEmpty())reload() else { if(iconsReleased)loadAppArtwork(visibleOnly=true);startContent() }
     }
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { firstCard?.requestFocusFromTouch(); root.smoothScrollTo(0,0); selectNavigation("nav-home") }
+    override fun onBackPressed() { if (recovery.active) { recovery.home(); return }; deskStage?.resetSelection(); firstCard?.requestFocusFromTouch(); root.smoothScrollTo(0,0); selectNavigation("nav-home") }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        if (recovery.active) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode != KeyEvent.KEYCODE_HOME) doubleHome.reset()
         val measure=event.action==KeyEvent.ACTION_DOWN &&
             event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
         if(!measure)return handleHomeKey(event)
@@ -428,58 +503,21 @@ class MainActivity : Activity() {
                 return true
             }
         }
-        if(event.action==KeyEvent.ACTION_DOWN &&
-            (event.keyCode==KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT)) {
-            val row=focusRows[currentFocus]
-            if(row!=null) {
-                val scroll=row.container.parent as? HorizontalScrollView
-                val window=row.container as? WindowedRow
-                scrollDirection=if(event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT)1 else -1
-                when(val move=RowNavigation.move(window?.indexOf(currentFocus) ?: row.cards.indexOf(currentFocus),window?.keys?.size ?: row.cards.size,
-                    event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT,scroll?.scrollX ?: 0,event.repeatCount)) {
-                    is RowNavigation.Move.Focus -> {
-                        val from=scroll?.scrollX ?: 0
-                        if(scroll!=null)rowMotion.remove(scroll)?.cancel()
-                        val target=window?.ensure(move.index) ?: row.cards[move.index]
-                        if(target.requestFocus(if(event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT)View.FOCUS_RIGHT else View.FOCUS_LEFT) && scroll!=null) {
-                            val destination=scroll.scrollX
-                            scroll.scrollTo(from,0); moveRow(scroll,destination)
-                        }
-                        return true
-                    }
-                    RowNavigation.Move.RevealStart -> { if(scroll!=null)moveRow(scroll,0); return true }
-                    RowNavigation.Move.Stay -> {
-                        if(event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT && event.repeatCount==0)
-                            (currentFocus as? PrettTvCard)?.showBoundaryFeedback()
-                        return true
-                    }
-                    RowNavigation.Move.Sidebar -> { if(event.repeatCount==0)(currentFocus as? PrettTvCard)?.showBoundaryFeedback(); return true }
-                }
-            }
+        val focused = currentFocus
+        if(event.keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_3 && event.hasNoModifiers() &&
+            !settingsSuspended && hasWindowFocus() && focused != null && deskStage != null) {
+            if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0 && !event.isCanceled)
+                deskStage?.shortcut(event.keyCode - KeyEvent.KEYCODE_1)
+            return true
         }
+        if (navigation.handle(event, focused, focusRows[focused])) return true
         return super.dispatchKeyEvent(event)
     }
-    private fun moveRow(scroll:HorizontalScrollView,destination:Int) {
-        rowMotion.remove(scroll)?.cancel()
-        if(destination==scroll.scrollX)return
-        if(!ValueAnimator.areAnimatorsEnabled()) { scroll.scrollTo(destination,0); return }
-        val motion=ValueAnimator.ofInt(scroll.scrollX,destination).apply {
-            duration=180; interpolator=android.view.animation.DecelerateInterpolator()
-            addUpdateListener { scroll.scrollTo(it.animatedValue as Int,0) }
-            addListener(object:AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation:Animator) { if(rowMotion[scroll]===animation)rowMotion.remove(scroll) }
-            })
-        }
-        rowMotion[scroll]=motion; motion.start()
-    }
-    private fun stopRowMotion() {
-        // Finish at the focused card before saving/restoring a viewport or leaving Home.
-        val running=rowMotion.values.toList(); rowMotion.clear(); running.forEach { it.end() }
-    }
+    private fun stopRowMotion() = navigation.finish()
     private fun selectNavigation(key:String) { navigationSelection=key; updateNavigation() }
     private fun updateUndoAction() {
         val action=focusables["nav-undo"] as? TextView ?: return
-        val label=personal.undoLabel()
+        val label=if (guest) null else personal.undoLabel()
         if(label==null && action.hasFocus())focusables["nav-home"]?.requestFocusFromTouch()
         action.visibility=if(label==null)View.GONE else View.VISIBLE
         action.contentDescription=label?.let { "Undo: $it" } ?: "Undo"
@@ -495,7 +533,7 @@ class MainActivity : Activity() {
         val label=personal.undoLabel() ?: return
         discoverUndoUnavailable=false
         val undone=personal.undo()
-        if(undone!=null) { content=withTitlePreferences(content); refreshHomeRows(); contentRepo.refresh() }
+        if(undone!=null) refreshPersonalHome()
         updateUndoAction()
         Toast.makeText(this,if(discoverUndoUnavailable)"Previous picks are no longer available. Nothing restored."
             else if(undone==null)"Couldn't undo $label. Try again." else "Undone · $undone",Toast.LENGTH_SHORT).show()
@@ -503,7 +541,7 @@ class MainActivity : Activity() {
     private fun navigationMark() = android.graphics.drawable.LayerDrawable(arrayOf(
         GradientDrawable().apply { setColor(PrettTvColors.FOCUS); cornerRadius=px(2).toFloat() }
     )).apply {
-        setLayerSize(0,px(26),px(3))
+        setLayerSize(0,px(if(desk)76 else 26),px(if(desk)5 else 3))
         setLayerGravity(0,Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)
         setLayerInsetBottom(0,px(3))
     }
@@ -511,7 +549,7 @@ class MainActivity : Activity() {
         focusables.filterKeys { it.startsWith("nav-") }.forEach { (key,view)->
             (view as? TextView)?.apply {
                 val selected=key==navigationSelection
-                background=round(if(isFocused || selected)PrettTvColors.SELECTED else PrettTvColors.BACKGROUND,if(isFocused)PrettTvColors.FOCUS else 0)
+                background=round(if(isFocused || (selected && !desk))PrettTvColors.SELECTED else PrettTvColors.BACKGROUND,if(isFocused)PrettTvColors.FOCUS else 0)
                 setTextColor(if(selected || isFocused) ink else muted)
                 isSelected=selected
                 if(selected && foreground==null) foreground=navigationMark()
@@ -519,7 +557,7 @@ class MainActivity : Activity() {
             }
         }
     }
-    override fun onKeyDown(key:Int,event:KeyEvent):Boolean { if(key==KeyEvent.KEYCODE_MENU) { menu(); return true }; return super.onKeyDown(key,event) }
+    override fun onKeyDown(key:Int,event:KeyEvent):Boolean { if(!recovery.active && key==KeyEvent.KEYCODE_MENU) { menu(); return true }; return super.onKeyDown(key,event) }
 
     private fun text(value:String,size:Int,color:Int=ink,bold:Boolean=false)=TextView(this).apply {
         text=value; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_PX,px(size)*resources.configuration.fontScale)
@@ -528,7 +566,7 @@ class MainActivity : Activity() {
     }
     private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; clipChildren=false; clipToPadding=false }
     private fun row()=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; clipChildren=false; clipToPadding=false }
-    private fun round(color:Int,stroke:Int=0)=GradientDrawable().apply { setColor(color); cornerRadius=px(if(wide) BalancedHomeLayout.CARD_RADIUS else 15).toFloat(); if(stroke!=0)setStroke(px(2),stroke) }
+    private fun round(color:Int,stroke:Int=0)=GradientDrawable().apply { setColor(color); cornerRadius=px(CardStyle.radius(wide)).toFloat(); if(stroke!=0)setStroke(px(2),stroke) }
     private fun register(v:View,key:String) { v.tag=key; v.id=View.generateViewId(); focusables[key]=v }
     private fun button(label:String,key:String,action:()->Unit):TextView=text(label,26).apply {
         isFocusable=true; isClickable=true; gravity=Gravity.CENTER; setPadding(px(17),0,px(17),0)
@@ -564,7 +602,7 @@ class MainActivity : Activity() {
     private fun gap(n:Int) { page.addView(View(this),LinearLayout.LayoutParams(1,px(n))) }
     private fun updateClock() { if(::clock.isInitialized)clock.text=android.text.format.DateFormat.getTimeFormat(this).format(Date()); updateHomeStatus() }
     private fun updateWeatherHeader() {
-        if(::weatherRepo.isInitialized)weatherHeader?.bind(weatherRepo.state,weatherRepo.prefs.enabled,weatherRepo.prefs.units)
+        if(!guest && ::weatherRepo.isInitialized)weatherHeader?.bind(weatherRepo.state,weatherRepo.prefs.enabled,weatherRepo.prefs.units)
     }
 
     private fun viewport(focus:String?=null)=Viewport(
@@ -588,6 +626,7 @@ class MainActivity : Activity() {
 
     /** Home resets navigation, not the unchanged hierarchy and already decoded artwork. */
     private fun resetHomePosition() {
+        deskStage?.resetSelection()
         appReturnViewport=null
         if(!ready || pendingViewport!=null || !root.isLaidOut || root.isLayoutRequested) { render(reset=true); return }
         stopRowMotion()
@@ -605,6 +644,8 @@ class MainActivity : Activity() {
         returnArt=emptySet()
         stopRowMotion()
         deferredRows.clear()
+        deskStage?.discard();deskStage=null
+        if(reset || !desk)deskSelection=null
         if(reset) { homeRequested=true; navigationSelection="nav-home" }
         val oldScale=scale
         val current=if(homeRequested)Viewport() else restore ?: pendingViewport ?: viewport()
@@ -621,17 +662,25 @@ class MainActivity : Activity() {
             setPadding(inset,0,width-px(inner)-inset,px(40))
         }
         val stage=FrameLayout(this).apply { setBackgroundColor(bgColor); clipChildren=false; clipToPadding=false }
-        root.addView(page,ViewGroup.LayoutParams(-1,-2)); stage.addView(root,FrameLayout.LayoutParams(-1,-1).apply { topMargin=px(104) })
+        root.addView(page,ViewGroup.LayoutParams(-1,-2)); stage.addView(root,FrameLayout.LayoutParams(-1,-1).apply { topMargin=px(if(desk)113 else 104) })
         buildHeader(stage)
-        when(layout) {
+        if (guest) {
+            gap(22)
+            page.addView(text("Guest mode", 38, ink, true), LinearLayout.LayoutParams(-1, px(60)))
+            page.addView(text("Personal rows are hidden. Streaming apps keep their own history.", 24, muted), LinearLayout.LayoutParams(-1, px(48)))
+            gap(18)
+        } else when(layout) {
+            HomeLayout.DESK -> buildAfterHours()
             HomeLayout.BALANCED -> buildBalanced()
             HomeLayout.CINEMA -> buildCinema()
             HomeLayout.QUIET -> buildQuiet()
         }
-        gap(if(wide)56 else 66); buildAllApps()
+        if (!guest) gap(if(wide)56 else 66)
+        buildAllApps()
         gap(28)
         val foot=button("About prettTV · Credits","credits") { credits() }
-        page.addView(text("Up to navigation.  •  Hold OK for options.  •  Menu for settings.",21,muted),LinearLayout.LayoutParams(-1,px(48)))
+        val hint=if (guest) "Settings to end Guest mode" else "Hold OK on Home for recent apps.  •  Hold OK on a card for options."
+        page.addView(text(hint,21,muted),LinearLayout.LayoutParams(-1,px(48)))
         page.addView(foot,LinearLayout.LayoutParams(px(330),px(54)))
         firstCard?.nextFocusUpId=focusables["nav-home"]!!.id
         firstCard?.nextFocusLeftId=firstCard!!.id
@@ -662,7 +711,7 @@ class MainActivity : Activity() {
             gravity=Gravity.CENTER_VERTICAL; isBaselineAligned=false
             val width=resources.displayMetrics.widthPixels
             val inset=HomeInterfaceSize.inset(width,px(1808))
-            setPadding(inset,px(16),width-px(1808)-inset,px(16)); setBackgroundColor(PrettTvColors.BACKGROUND)
+            setPadding(inset,px(if(desk)21 else 16),width-px(1808)-inset,px(if(desk)0 else 16)); setBackgroundColor(PrettTvColors.BACKGROUND)
         }
         val navigation=row()
         val entries=listOf(Triple("Home","nav-home",{ resetHomePosition() }),
@@ -671,10 +720,18 @@ class MainActivity : Activity() {
             Triple("Library","nav-apps",{ libraryAnchor?.requestFocusFromTouch(); Unit }),
             Triple("Inputs","nav-inputs",{ openInputs() }),
             Triple("Search","nav-search",{ search() }),Triple("Settings","nav-settings",{ menu() }),
-            Triple("Bluetooth","nav-bluetooth",{ Unit }))
+            Triple("Bluetooth","nav-bluetooth",{ Unit })).filterNot { guest && it.second in setOf("nav-shows", "nav-undo") }
         val buttons=entries.map { (label,key,action)->
             button(label,key) { selectNavigation(key); action() }.apply {
                 setPadding(px(22),0,px(22),0)
+                if(desk && key!="nav-bluetooth") {
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX,px(31)*balancedFont)
+                    if(key=="nav-home")typeface=resources.getFont(R.font.barlow_semibold)
+                }
+                if(key=="nav-home" && !guest) {
+                    setOnLongClickListener { showRecentApps(); true }
+                    contentDescription="Home. Hold OK for recent apps."
+                }
                 setOnFocusChangeListener { _,_->updateNavigation() }
                 setOnKeyListener { _,code,event ->
                     when(code) {
@@ -683,7 +740,7 @@ class MainActivity : Activity() {
                         else->false
                     }
                 }
-                if(key!="nav-bluetooth")navigation.addView(this,LinearLayout.LayoutParams(-2,px(56)).apply { rightMargin=px(12) })
+                if(key!="nav-bluetooth")navigation.addView(this,LinearLayout.LayoutParams(-2,px(if(desk)92 else 56)).apply { rightMargin=px(12) })
                 if(key=="nav-bluetooth") {
                     setPadding(px(18),0,px(18),0)
                     minWidth=px(72)
@@ -702,12 +759,12 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled=false; isFocusable=false; overScrollMode=View.OVER_SCROLL_NEVER
             addView(navigation,ViewGroup.LayoutParams(-2,-1))
         }
-        header.addView(navScroll,LinearLayout.LayoutParams(0,px(56),1f))
+        header.addView(navScroll,LinearLayout.LayoutParams(0,px(if(desk)92 else 56),1f))
         homeStatus=text("",19,muted).apply { gravity=Gravity.CENTER_VERTICAL or Gravity.END; maxWidth=px(270) }
         header.addView(homeStatus,LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(14) })
-        weatherHeader=WeatherHeaderView(this,scale)
+        weatherHeader=WeatherHeaderView(this,scale).apply { if (guest) visibility=View.GONE }
         header.addView(weatherHeader,LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(22) })
-        clock=text("",26,ink).apply { gravity=Gravity.CENTER_VERTICAL or Gravity.END }
+        clock=text("",if(desk)31 else 26,ink,desk).apply { gravity=Gravity.CENTER_VERTICAL or Gravity.END }
         header.addView(clock,LinearLayout.LayoutParams(-2,px(56)))
         // Keep the quick switch at the trailing edge, after the passive weather and clock.
         header.addView(buttons.last(),LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(22) })
@@ -718,7 +775,7 @@ class MainActivity : Activity() {
             addView(View(this@MainActivity).apply { setBackgroundColor(PrettTvColors.DIVIDER) },FrameLayout.LayoutParams(-1,px(1),Gravity.BOTTOM))
         }
         navigationBar=bar
-        stage.addView(bar,FrameLayout.LayoutParams(-1,px(88)))
+        stage.addView(bar,FrameLayout.LayoutParams(-1,px(if(desk)113 else 88)))
         updateNavigation()
         reminderBanner=button("","kickoff-reminder") {
             visibleReminders().firstOrNull()?.let { dismissedReminders.add(SportsPolicy.reminderKey(it)); contentRepo.acknowledgeReminder(it) }
@@ -727,6 +784,56 @@ class MainActivity : Activity() {
         page.addView(reminderBanner,LinearLayout.LayoutParams(-1,px(70)))
         updateUndoAction()
     }
+    private fun buildAfterHours() {
+        val stage = AfterHoursStage(this, scale, artwork, ::programArtwork, ::openProgram, ::programMenu,
+            ::launch, sports = {
+                val sports = rowSections["sports"]
+                val target = if (sports == null) null else focusables.values.firstOrNull { descendant(it, sports) && it.isFocusable && it.visibility == View.VISIBLE }
+                (target ?: showAnchor ?: appAnchor)?.requestFocusFromTouch()
+            }, library = { (libraryAnchor ?: appAnchor)?.requestFocusFromTouch() },
+            retry = { if (visible) { ui.removeCallbacks(retryArtwork); ui.postDelayed(retryArtwork, 30_000) } },
+            selected = { program, key -> boundPrograms["feature"] = program; deskSelection = key },
+            menu = { title, items ->
+                val owner = deskStage
+                dialog(title,items.map { (name, action) -> name to {
+                    if (deskStage === owner) action()
+                    else if (deskStage != null) {
+                        Toast.makeText(this, "Home refreshed. Choose your shortcut again.", Toast.LENGTH_SHORT).show()
+                        deskStage?.edit()
+                    }
+                    Unit
+                } })
+            },
+            save = { pins -> !settingsSuspended && !HomeModes.paused(this) &&
+                editSettings { it.putString(HomeLayoutSelection.PINS, pins.encode()) } })
+        deskStage = stage
+        register(stage.titles, "desk-list")
+        register(stage.feature, "feature")
+        stage.pins.forEachIndexed { i, tile -> register(tile, "desk-pin-$i") }
+        firstCard = stage.titles
+        gap(40)
+        page.addView(stage, LinearLayout.LayoutParams(-1, px(669)))
+        gap(38)
+        page.addView(View(this).apply { setBackgroundColor(PrettTvColors.DIVIDER) }, LinearLayout.LayoutParams(-1, px(1)))
+        gap(32)
+        buildApps(117)
+        stage.connect(focusables.getValue("nav-inputs"), focusables.filterKeys {
+            it.startsWith("favorite-") || it == "empty-app-row"
+        }.values.toList())
+        gap(56)
+        buildContentRows()
+        refreshDesk()
+    }
+
+    private fun refreshDesk() {
+        val stage = deskStage ?: return
+        val hidden = prefs.hidden
+        stage.bind(content, orderedApps().filterNot { it.key in hidden },
+            if ("watchlist" in rowSections) personal.watchlist() else emptyList(), apps.mapTo(hashSetOf()) { it.packageName },
+            "sports" in rowSections, DeskPins.decode(settings.getString(HomeLayoutSelection.PINS, null)),
+            deskSelection, spoilers)
+    }
+
     private fun buildBalanced() {
         gap(BalancedHomeLayout.TOP_GAP)
         val upper=row()
@@ -886,7 +993,8 @@ class MainActivity : Activity() {
     }
     /** Keep browsing rows stable, but apply Continue watching chronology immediately. */
     private fun refreshHomeRows() {
-        if(!ready || isFinishing || isDestroyed)return
+        if(guest || !ready || isFinishing || isDestroyed)return
+        refreshSearch()
         val config=personal.rowPreferences()
         val keys=config.ordered(rowLabels.keys).filter { it !in config.hidden && (it!="episodes" || content.newEpisodes.isNotEmpty()) }
         if(config!=renderedRowPreferences || keys!=rowSections.keys.toList()) { render(); return }
@@ -920,7 +1028,7 @@ class MainActivity : Activity() {
                 window.ensure(oldIndex.coerceAtMost(window.keys.lastIndex))?.tag as? String
             } ?: focusables.values.filter { descendant(it,container) }.let { it.getOrNull(oldIndex.coerceAtMost(it.lastIndex))?.tag as? String }
         }
-        if(layout!=HomeLayout.QUIET) {
+        if(desk)refreshDesk() else if(layout!=HomeLayout.QUIET) {
             val feature=content.feature
             updateBoundProgram("feature",feature,if(wide)BalancedHomeLayout.HERO_WIDTH else inner,if(wide)BalancedHomeLayout.stageHeight(balancedFont) else 470)
             if(wide)updateBalancedDiscovery(balancedDiscovery())
@@ -1090,7 +1198,7 @@ class MainActivity : Activity() {
             .setPositiveButton("Open ${sportsDestination()?.label ?: "sports apps"}") { _,_ -> openSports(event) }.setNegativeButton("Close",null).showReadable()
     }
     private fun programCard(p:Program?,mode:PrettTvCard.Mode,key:String,w:Int,h:Int):PrettTvCard {
-        val corner=if(wide) BalancedHomeLayout.CARD_RADIUS.toFloat() else 15f
+        val corner=CardStyle.radius(wide).toFloat()
         val card=PrettTvCard(this,scale,mode,corner)
         register(card,key)
         bindProgram(card,p,w,h)
@@ -1103,37 +1211,21 @@ class MainActivity : Activity() {
         bindProgram(card,p,w,h)
     }
     private fun programArtwork(key:String?,program:Program?):String {
-        return HomeArtwork.source(wide,key,program,program?.let { content.presentationArtwork[it.id] })
+        return if (SpoilerPolicy.masked(program, spoilers)) "" else HomeArtwork.source(wide || desk,key,program,program?.let { content.presentationArtwork[it.id] })
     }
     private fun bindProgram(card:PrettTvCard,p:Program?,w:Int,h:Int) {
         val old=boundPrograms[card.tag as? String]
         val sameTitle=old!=null && p!=null && ContentIdentity.key(old)==ContentIdentity.key(p) && old.packageName==p.packageName
         fun artworkFor(program:Program?)=programArtwork(card.tag as? String,program)
-        val artUrl=artworkFor(p).ifBlank { if(sameTitle)artworkFor(old) else "" }
+        val masked=SpoilerPolicy.masked(p,spoilers)
+        val artUrl=if (masked) "" else artworkFor(p).ifBlank { if(sameTitle)artworkFor(old) else "" }
         val existingArt=cardArt.firstOrNull { it.card===card }
-        if(!sameTitle || (artUrl.isBlank() && existingArt!=null))card.art=null
+        if(masked || !sameTitle || (artUrl.isBlank() && existingArt!=null))card.art=null
         if(existingArt==null || existingArt.url!=artUrl || existingArt.w!=px(w) || existingArt.h!=px(h))
             cardArt.removeAll { if(it.card===card) { it.request.cancel();it.ticket?.cancel(); true } else false }
         boundPrograms[card.tag as String]=p
-        val presentation=p?.let(ProgramPresentation::from)
-        card.title=p?.title ?: if(card.tag=="feature" && viewingHistoryMode==ViewingHistoryMode.THIS_TV_ONLY)"Your viewing on this TV" else if(discovery)"Find your next favorite" else "Make yourself at home"
-        card.detail=when {
-            card.isContinuationCard && presentation!=null -> presentation.source
-            card.tag=="feature" && presentation!=null -> presentation.metadata
-            else -> p?.detail ?: if(card.tag=="feature" && viewingHistoryMode==ViewingHistoryMode.THIS_TV_ONLY)"No local playback recorded yet" else if(discovery)"Browse your streaming apps" else "Your apps, one quiet place"
-        }
-        card.sourceLabel=presentation?.source.orEmpty()
-        card.secondaryDetail=when {
-            card.isContinuationCard -> presentation?.compactSelectedDetail.orEmpty()
-            card.tag=="feature" -> presentation?.remaining.orEmpty()
-            else -> presentation?.selectedDetail.orEmpty()
-        }
-        card.summary=p?.summary.orEmpty()
-        card.action=if(p==null)"Browse apps" else if(presentation?.canResume==true)"Resume" else "Open ${p.app}"
-        card.progress=if(p!=null && !p.catalog && p.position>0 && p.duration>p.position)p.progress else 0f
-        card.stremio=p?.packageName=="com.stremio.one"
-        card.contentDescription=(if(card.isContinuationCard)listOf(card.title,card.sourceLabel,card.secondaryDetail,card.action)
-            else listOf(card.title,p?.detail ?: card.detail,card.action,card.sourceLabel)).filter(String::isNotBlank).distinct().joinToString(". ")
+        card.previewHidden = masked
+        HomeProgramRenderer.bind(card, p?.let { SpoilerPolicy.display(it, spoilers) }, discovery, viewingHistoryMode)
         card.setOnClickListener { if(p==null)appAnchor?.requestFocus() else openProgram(p) }
         card.setOnLongClickListener { if(p!=null)programMenu(p,card) else menu(); true }
         if(artUrl.isNotBlank() && cardArt.none { it.card===card })cardArt.add(CardArt(card,artUrl,px(w),px(h)))
@@ -1144,11 +1236,11 @@ class MainActivity : Activity() {
             else section(title,if(programs.isNotEmpty())listOf("${programs.size} titles",note).filter(String::isNotBlank).joinToString(" · ") else note))
         if(wide)gap(10)
         // Leave a visible slice of the next card to make horizontal scrolling discoverable.
-        val cardGap=if(mode==PrettTvCard.Mode.CONTINUATION)16 else 20
+        val cardGap=if(mode==PrettTvCard.Mode.CONTINUATION)CardStyle.CONTINUATION_GAP else CardStyle.CARD_GAP
         val width=if(mode==PrettTvCard.Mode.CONTINUATION)(inner-(count-1)*cardGap)/count else (inner-count*cardGap-46)/count
         if(programs.size>16 && key in setOf("discover","explore","trending","new")) {
             windowedPrograms[key]=programs
-            val strip=WindowedRow(this,programs.map { "$key-${it.id}" },px(width),px(height),px(20),{ index->
+            val strip=WindowedRow(this,programs.map { "$key-${it.id}" },px(width),px(height),px(cardGap),{ index->
                 val p=windowedPrograms.getValue(key)[index]
                 programCard(p,PrettTvCard.Mode.SHOW,"$key-${p.id}",width,height)
             },{ view->
@@ -1212,9 +1304,11 @@ class MainActivity : Activity() {
     }
     private fun loadVisibleArt() {
         if(!visible || isDestroyed)return
+        deskStage?.loadVisible()
         val rect=Rect()
+        val deskApps=deskStage?.visibleApps().orEmpty()
         if(!iconsLoading && apps.any { entry->appCards[entry.key].orEmpty().any {
-            it.art==null && "${entry.key}:${it.isLibraryCard}" !in failedIcons && it.getGlobalVisibleRect(rect)
+            it.art==null && "${entry.key}:${it.isLibraryCard}" !in failedIcons && (it.getGlobalVisibleRect(rect) || (!it.isLibraryCard && entry.key in deskApps))
         } })loadAppArtwork(visibleOnly=true)
         val visibility=ArtworkVisibilityScan()
         val shown=cardArt.filter { visibility.isVisible(it.card,rect) && rect.width()>px(20) && rect.height()>px(20) }.toSet()
@@ -1245,6 +1339,7 @@ class MainActivity : Activity() {
         }
     }
     private fun orderedApps():List<AppEntry> {
+        if (guest) return apps.sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
         val items=apps.map { HomeModel.Item(it.key,it.packageName,it.label) }
         if(!settingsSuspended)SettingsBackupGuard.tryWrite(settingsGeneration) {
             if(!prefs.favouritesInitialised && apps.isNotEmpty()) { prefs.favourites=HomeModel.initialFavourites(repo.defaultFavouritePackages,items); prefs.favouritesInitialised=true }
@@ -1253,22 +1348,23 @@ class MainActivity : Activity() {
         val byKey=apps.associateBy { it.key }
         return (arranged.favourites+arranged.rest).mapNotNull { byKey[it] }.distinctBy { it.key }
     }
-    private fun appCard(e:AppEntry,key:String,cornerRadius:Float=if(wide) BalancedHomeLayout.CARD_RADIUS.toFloat() else 15f,library:Boolean=false):PrettTvCard=PrettTvCard(this,scale,if(library)PrettTvCard.Mode.LIBRARY else PrettTvCard.Mode.APP,cornerRadius).apply {
+    private fun appCard(e:AppEntry,key:String,cornerRadius:Float=CardStyle.radius(wide).toFloat(),library:Boolean=false):PrettTvCard=PrettTvCard(this,scale,if(library)PrettTvCard.Mode.LIBRARY else PrettTvCard.Mode.APP,cornerRadius).apply {
         title=e.label; contentDescription=e.label; logoBounds=e.logoBounds; art=if(library)e.libraryBitmap else e.bitmap; register(this,key)
         appCards.getOrPut(e.key){ArrayList()}.add(this)
-        setOnClickListener { launch(e) }; setOnLongClickListener { appMenu(e,key); true }
+        setOnClickListener { launch(e) }; if (!guest) setOnLongClickListener { appMenu(e,key); true }
         if(appAnchor==null)appAnchor=this
         if(firstCard==null)firstCard=this
     }
     private fun buildApps(height:Int) {
         val entries=orderedApps().filter { it.key !in prefs.hidden }
         val range=text("",19,muted).apply { tag="your-apps-range";importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        page.addView(if(wide)row().apply {
+        if(!desk)page.addView(if(wide)row().apply {
             addView(text("Your apps",28,ink,true),LinearLayout.LayoutParams(0,px(44),1f))
             addView(range,LinearLayout.LayoutParams(-2,px(44)))
         } else section("Your apps","Hold OK for app actions"))
         if(wide)gap(8)
-        val strip=row(); val width=208
+        val strip=row(); val width=if(desk)207 else CardStyle.APP_WIDTH
+        val spacing=if(desk)16 else CardStyle.APP_GAP
         val captionHeight=if(wide)BalancedHomeLayout.appCaptionHeight(balancedFont) else 0
         if(entries.isEmpty()) {
             val choose=button(if(apps.isEmpty()) { if(appLoadError)"Apps unavailable · Retry" else if(appDiscoveryComplete)"No apps found · Retry" else "Loading your apps…" } else "Choose apps for this row","empty-app-row") { if(apps.isEmpty())reload() else reviewApps() }
@@ -1284,11 +1380,11 @@ class MainActivity : Activity() {
             clipChildren=true; clipToPadding=true; isSmoothScrollingEnabled=android.animation.ValueAnimator.areAnimatorsEnabled(); setPadding(0,px(4),0,px(4))
         }
         horizontalRows["your-apps"]=scroll
-        fun updateRange() { range.text=AppRowRange.label(entries.size,scroll.scrollX,scroll.width,px(width),px(12)) }
+        fun updateRange() { range.text=AppRowRange.label(entries.size,scroll.scrollX,scroll.width,px(width),px(spacing)) }
         scroll.setOnScrollChangeListener { _,_,_,_,_->updateRange() }
         scroll.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_->updateRange() }
         entries.forEachIndexed { i,e ->
-            val card=appCard(e,"favorite-${e.key}",if(wide) BalancedHomeLayout.CARD_RADIUS.toFloat() else 36f)
+            val card=appCard(e,"favorite-${e.key}",if(desk)20f else CardStyle.radius(wide, favorite=true).toFloat())
             val tile:View=if(wide)column().apply {
                 tag=card.tag
                 addView(card,LinearLayout.LayoutParams(-1,px(height)))
@@ -1298,7 +1394,11 @@ class MainActivity : Activity() {
                     importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },LinearLayout.LayoutParams(-1,px(captionHeight)))
             } else card
-            strip.addView(tile,LinearLayout.LayoutParams(px(width),px(height+captionHeight)).apply { if(i<entries.lastIndex)rightMargin=px(12) })
+            // Scale the cumulative edges so eight tiles fit exactly even on 720p panels.
+            val start = i * (width + spacing)
+            val tileWidth = if(desk)px(start + width) - px(start) else px(width)
+            val gutter = if(desk)px(start + width + spacing) - px(start + width) else px(spacing)
+            strip.addView(tile,LinearLayout.LayoutParams(tileWidth,px(height+captionHeight)).apply { if(i<entries.lastIndex)rightMargin=gutter })
         }
         if(firstCard?.tag=="feature")firstCard?.nextFocusDownId=appAnchor!!.id
         constrainRow(strip)
@@ -1307,13 +1407,22 @@ class MainActivity : Activity() {
     }
     private fun buildAllApps() {
         page.addView(section("Library · All apps"))
-        val all=orderedApps(); val gutter=16; val width=(inner-5*gutter)/6
+        val all=orderedApps(); val gutter=CardStyle.LIBRARY_GAP; val width=(inner-5*gutter)/6
         all.chunked(6).forEach { entries ->
             val strip=row()
             entries.forEachIndexed { i,e -> strip.addView(appCard(e,"app-${e.key}",library=true),LinearLayout.LayoutParams(px(width),px(154)).apply { if(i<5)rightMargin=px(gutter) }) }
             page.addView(strip,LinearLayout.LayoutParams(-1,px(154)).apply { bottomMargin=px(20) }); constrainRow(strip)
         }
         all.firstOrNull()?.let { libraryAnchor=focusables["app-${it.key}"] }
+        if (guest) {
+            if (all.isEmpty()) {
+                val retry=button(if (appDiscoveryComplete || appLoadError) "Retry app search" else "Finding apps…", "guest-retry") { reload() }
+                firstCard=retry
+                libraryAnchor=retry
+                page.addView(retry,LinearLayout.LayoutParams(px(350),px(64)))
+            }
+            return
+        }
         page.addView(section("prettTV originals"))
         val originals=row()
         OriginalApp.entries.forEach { app ->
@@ -1378,7 +1487,8 @@ class MainActivity : Activity() {
                 val unchanged=appDiscoveryComplete && !appLoadError && apps.size==found.size &&
                     sameEntry(inputs,input) && apps.indices.all { sameEntry(apps[it],found[it]) }
                 appLoadError=false; appDiscoveryComplete=true
-                if(!unchanged) { apps=found; inputs=input; render() }
+                if(!unchanged) { apps=found; inputs=input; render(); refreshSearch() }
+                if (switchAfterResume && visible && !pausedForContent) showRecentApps()
                 if(visible) { loadAppArtwork();startContent() } else iconsReleased=true
             } }
             if(g==generation)AppRefreshWork.attempt({repo.pruneCache(found.map { repo.cacheName(it,320,180,0f) }.toSet())}) { }
@@ -1390,7 +1500,7 @@ class MainActivity : Activity() {
         iconsLoading=true
         val epoch=++iconEpoch;val g=generation
         val bounds=Rect()
-        val visibleTiles=appCards.filterValues { cards->cards.any { !it.isLibraryCard && it.getGlobalVisibleRect(bounds) } }.keys
+        val visibleTiles=appCards.filterValues { cards->cards.any { !it.isLibraryCard && it.getGlobalVisibleRect(bounds) } }.keys + deskStage?.visibleApps().orEmpty()
         val visibleMarks=appCards.filterValues { cards->cards.any { it.isLibraryCard && it.getGlobalVisibleRect(bounds) } }.keys
         val hidden=prefs.hidden
         val ordered=if(visibleOnly)apps else orderedApps().sortedBy { entry->
@@ -1414,7 +1524,7 @@ class MainActivity : Activity() {
                 if(library)entry.libraryBitmap ?: repo.loadLibraryMark(entry)
                 else entry.bitmap ?: repo.loadTile(entry,320,180,0f)
             },{ (entry,library),image->ui.post { if(current() && visible) {
-                if(library)entry.libraryBitmap=image else entry.bitmap=image
+                if(library)entry.libraryBitmap=image else { entry.bitmap=image;deskStage?.onIcon(entry) }
                 if(image==null)failedIcons.add("${entry.key}:$library")
                 appCards[entry.key]?.filter { it.isLibraryCard==library && it.art!==image }?.forEach { it.logoBounds=entry.logoBounds;it.art=image }
             } } },{ (entry,library),error->
@@ -1457,15 +1567,31 @@ class MainActivity : Activity() {
         updateBalancedDiscovery(balancedDiscovery());updateUndoAction();loadVisibleArt()
     }
     private fun startContent() {
-        if(fixtureRefreshSuspended || settingsSuspended)return
+        if(HomeModes.paused(this) || fixtureRefreshSuspended || settingsSuspended)return
         val recent=recentServices()
         val services=if(settings.contains("preferredServices"))settings.getStringSet("preferredServices",emptySet()).orEmpty().toSet() else null
-        contentRepo.start(apps.map { it.packageName }.toSet(),emptySet(),discovery,recent,services,balancedArtwork=wide)
+        contentRepo.start(apps.map { it.packageName }.toSet(),emptySet(),discovery,recent,services,balancedArtwork=wide || desk)
+    }
+    private fun rememberLaunch(e: AppEntry) {
+        appReturnViewport=viewport()
+        if (!HomeModes.paused(this)) SettingsBackupGuard.tryWrite(settingsGeneration) {
+            prefs.touchRecent(e.key)
+            prefs.lastFocus=e.key
+        }
     }
     private fun launch(e:AppEntry) {
-        appReturnViewport=viewport()
-        SettingsBackupGuard.tryWrite(settingsGeneration) { prefs.touchRecent(e.key);prefs.lastFocus=e.key }
-        if(!safeStart(repo.launchIntent(e),e.label))appReturnViewport=null
+        if (safeStart(repo.launchIntent(e), e.label)) rememberLaunch(e)
+    }
+    private fun showRecentApps() {
+        switchAfterResume=false
+        if (HomeModes.paused(this) || settingsSuspended || !visible) return
+        val byKey = apps.associateBy { it.key }
+        val recent = RecentApps.keys(prefs.recentOrder(), byKey.keys, prefs.hidden).mapNotNull(byKey::get)
+        if (recent.isEmpty()) {
+            Toast.makeText(this, "Open an app from Home to see it here", Toast.LENGTH_SHORT).show()
+            return
+        }
+        quickSwitcher.show(recent, ::launch)
     }
     private fun safeStart(i:Intent,label:String):Boolean = try { startActivity(i); true } catch(_:Exception) { Toast.makeText(this,"Could not open $label",Toast.LENGTH_SHORT).show(); false }
     private fun openInputs() {
@@ -1484,36 +1610,13 @@ class MainActivity : Activity() {
         })
     }
     private fun actionProgram(p:Program)=content.newEpisodes.firstOrNull { it.asProgram().id==p.id }?.program ?: p
+    private fun resumeFor(selected:Program) =
+        SmartResume(this,selected,content,personal.watchlist(),apps,::launch,::rememberLaunch)
     private fun openProgram(selected:Program) {
-        val p=actionProgram(selected)
-        if(p.catalog && p.packageName=="com.stremio.one" && p.detailUri.matches(Regex("stremio:///detail/(movie|series)/tt[0-9]{5,12}"))) {
-            val target=Intent(Intent.ACTION_VIEW,Uri.parse(p.detailUri)).setPackage(p.packageName)
-            if(packageManager.resolveActivity(target,0)!=null && safeStart(target,"Stremio"))return
-        }
-        if(!p.catalog && p.intentUri.isNotBlank()) {
-            try {
-                val target=Intent.parseUri(p.intentUri,Intent.URI_INTENT_SCHEME).apply {
-                    component=null; selector=null; setPackage(p.packageName)
-                    flags=Intent.FLAG_ACTIVITY_NEW_TASK; clipData=null
-                }
-                if(packageManager.resolveActivity(target,0)!=null && safeStart(target,p.app))return
-            } catch(_:Exception) { }
-        }
-        val installed=apps.firstOrNull { it.packageName==p.packageName }
-        if(installed!=null) { launch(installed); Toast.makeText(this,"Find ${p.title} in ${p.app}",Toast.LENGTH_LONG).show() }
-        else Toast.makeText(this,"${p.app} is unavailable. Your saved title is kept.",Toast.LENGTH_LONG).show()
+        if (!HomeModes.paused(this) && !settingsSuspended) resumeFor(selected).open()
     }
-    private fun dialog(title:String,items:List<Pair<String,()->Unit>>) {
-        val epoch=SettingsBackupGuard.generation
-        var action:(()->Unit)?=null
-        val panel=AlertDialog.Builder(this).setTitle(title).setItems(items.map { it.first }.toTypedArray()) { _,i -> action=items[i].second }.setNegativeButton("Close",null).create()
-        panel.setOnDismissListener { if(!isFinishing && !isDestroyed && !backupDeparted && !SettingsBackupGuard.busy && epoch==SettingsBackupGuard.generation)action?.invoke() }
-        panel.show();styleSettingsDialog(panel)
-    }
-    private fun styleSettingsDialog(dialog:AlertDialog) {
-        settingsDialogs.removeAll { !it.isShowing };settingsDialogs.add(dialog)
-        AppReadability.styleDialog(dialog)
-    }
+    private fun dialog(title:String,items:List<Pair<String,()->Unit>>) = settingsPanel.show(title,items)
+    private fun styleSettingsDialog(dialog: AlertDialog) = settingsPanel.track(dialog)
     private fun AlertDialog.Builder.showReadable():AlertDialog=show().also(::styleSettingsDialog)
     private fun chooseInterfaceSize() {
         dialog("Interface size",HomeInterfaceSize.entries.map { choice -> choice.label to { applyInterfaceSize(choice) } })
@@ -1574,6 +1677,28 @@ class MainActivity : Activity() {
             }
         }
     }
+    private val privacyPanel by lazy {
+        HomePrivacyPanel(this, personal, ::dialog, ::styleSettingsDialog, ::refreshPersonalHome, ::switchGuest)
+    }
+    private fun refreshPersonalHome() {
+        if (HomeModes.paused(this) || settingsSuspended) return
+        content=withTitlePreferences(content)
+        refreshHomeRows()
+        contentRepo.refresh()
+    }
+    private fun switchGuest(enable: Boolean) {
+        if (settingsSuspended || guest == enable || !HomeModes.setGuest(this, enable)) return
+        PlaybackTracker.onHomeModeChanged()
+        // Invalidate every pending provider callback before another frame can display.
+        liveSearch.clear()
+        quickSwitcher.dismiss()
+        personal.clearUndoHistory()
+        content=HomeContent()
+        suspendSettingsSources()
+        window.decorView.visibility=View.INVISIBLE
+        recreate()
+    }
+
     private fun menu() {
         if(settingsSuspended) {
             if(SettingsBackupGuard.recoveryRequired)openSettingsBackup()
@@ -1581,7 +1706,29 @@ class MainActivity : Activity() {
             return
         }
         val items=ArrayList<Pair<String,()->Unit>>()
+        if (guest) {
+            dialog("Guest mode", listOf(
+                "End Guest mode" to { privacyPanel.guest() },
+                "Search apps" to { search() },
+                "Inputs" to { openInputs() },
+                "Audio devices" to { safeStart(Intent(this,BluetoothControlActivity::class.java),"Audio devices"); Unit },
+                "Safe Home" to { recovery.enter() }
+            ))
+            return
+        }
         personal.undoLabel()?.let { label->items+="Undo · $label" to { undoRecentChange() } }
+        items+="Recent apps" to { showRecentApps() }
+        items+="Start Guest mode" to { privacyPanel.guest() }
+        items+="Personal Home: ${if(personal.personalHomeEnabled())"On" else "Off"}" to { privacyPanel.personalHome() }
+        items+="Spoiler protection: ${if(spoilers)"On" else "Off"}" to {
+            if(editSettings { it.putBoolean("protectEpisodes", !spoilers) }) {
+                render()
+                Toast.makeText(this, if (spoilers) "Unstarted episode previews hidden" else "Episode details visible", Toast.LENGTH_SHORT).show()
+            }
+        }
+        items+="OLED screensaver" to { OledClockSettings.show(this) }
+        items+="Smart cleanup" to { safeStart(Intent(this, SmartCleanupActivity::class.java), "Smart cleanup") }
+        items+="Safe Home" to { recovery.enter() }
         items+="Customize rows" to { customizeRows() }
         items+="Followed shows" to { followedShows() }
         items+="Favorite teams" to { chooseFavoriteTeams() }
@@ -1601,11 +1748,12 @@ class MainActivity : Activity() {
         items+="Recommendation services" to { chooseRecommendationServices() }
         items+="Layout: ${layout.label}" to {
             dialog("Choose your home",HomeLayout.entries.map { choice -> choice.label to {
-                if(editSettings { it.putString("layout",choice.name).remove("focus") }) {
-                    layout=choice;render();root.smoothScrollTo(0,0);firstCard?.requestFocus();if(visible)startContent()
+                if(editSettings { HomeLayoutSelection.select(it,choice).remove("focus") }) {
+                    layout=choice;render(reset=true);if(visible)startContent()
                 }
             } })
         }
+        if(desk)items+="Director’s Desk" to { deskStage?.edit() }
         items+="Interface size: ${interfaceSize.label}" to { chooseInterfaceSize() }
         items+="Focus motion: ${if(settings.getBoolean("quietMotion",false))"Quiet" else "Classic"}" to {
             dialog("Focus motion",listOf("Quiet · smaller lift, still artwork" to {
@@ -1640,19 +1788,7 @@ class MainActivity : Activity() {
             Toast.makeText(this,"prettTV helpers resumed",Toast.LENGTH_SHORT).show()
         }
         items+="Return to stock Google TV" to { safeStart(Intent(this,StockRecoveryActivity::class.java),"Stock recovery") }
-        val top=items.filter { it.first.startsWith("Undo ·") }.toMutableList()
-        SettingsGroups.names.forEach { group -> top+=group to {
-            val entries=items.filter { SettingsGroups.group(it.first)==group }
-            var action:(()->Unit)?=null
-            val panel=AlertDialog.Builder(this).setTitle(group).setItems(entries.map { it.first }.toTypedArray()) { _,i -> action=entries[i].second }
-                .setNegativeButton("Back") { _,_->action={ menu() } }.create()
-            panel.setOnCancelListener { action={ menu() } }
-            val epoch=SettingsBackupGuard.generation
-            panel.setOnDismissListener { if(!isFinishing && !isDestroyed && !backupDeparted && !SettingsBackupGuard.busy && epoch==SettingsBackupGuard.generation)action?.invoke() }
-            panel.show();styleSettingsDialog(panel)
-        } }
-        top+=items.last()
-        dialog("Settings",top)
+        settingsPanel.groups(items, ::menu)
     }
     private fun weatherSettings() {
         val preferences=weatherRepo.prefs
@@ -1841,27 +1977,17 @@ class MainActivity : Activity() {
             safeStart(Intent(q).setClassName(ri.activityInfo.packageName,ri.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),"Home")
         } })
     }
-    private fun search() {
-        if(searchPanel?.isShowing==true)return
-        searchPanel=HomeSearchPanel(this,searchState) { query ->
-            val choices=ArrayList<HomeSearchResult>()
-            orderedApps().filter { it.label.contains(query,true) }.forEach { e -> choices+=HomeSearchResult(e.key,e.label,"Apps") { launch(e) } }
-            (content.watching+personal.watchlist()+content.suggestions+content.discover+content.trending+content.newReleases)
-                .filter { it.title.contains(query,true) }.distinctBy { ContentIdentity.key(it) }.forEach { p ->
-                    choices+=HomeSearchResult(ContentIdentity.key(p),"${p.title} · ${p.app}","Shows and movies") { openProgram(p) }
-                }
-            choices
-        }.also { panel -> panel.setOnDismissListener { searchPanel=null };panel.show() }
-    }
+    private fun refreshSearch() = liveSearch.refresh()
+    private fun search() = liveSearch.show()
     private fun programMenu(selected:Program,anchor:View) {
         if(settingsSuspended || appActionPanel?.isShowing==true)return
         val origin=anchor.tag as? String ?: return
         val place=viewport(origin)
         val epoch=SettingsBackupGuard.generation
         val p=actionProgram(selected)
-        val presentation=TitleActionPresentation.from(p,personal.isSaved(p))
+        val presentation=TitleActionPresentation.from(SpoilerPolicy.display(p,spoilers),personal.isSaved(p))
         val items=listOf<Pair<String,()->Unit>>(
-            presentation.openLabel to { openProgram(p) },
+            presentation.openLabel to { openProgram(selected) },
             presentation.watchlistLabel to { toggleSavedTitle(p) },
             "Hide title" to { hideTitle(p,hero=true,watching=true) },
             "More options" to { programInfo(selected) },
@@ -1886,7 +2012,9 @@ class MainActivity : Activity() {
         if(settingsSuspended)return
         val p=actionProgram(selected)
         val items=arrayListOf<Pair<String,()->Unit>>(
-            "Open ${p.app}" to { openProgram(p) },
+            "Play / open" to { openProgram(selected) },
+            "Choose streaming service" to { titleDestinations(selected) },
+            "Whose title is this?" to { privacyPanel.mark(p) },
             (if(personal.isSaved(p))"Remove from Watchlist" else "Add to Watchlist") to { toggleSavedTitle(p) },
             "I watched this most recently" to { confirmRecent(p) },
             "Hide from large hero" to { hideTitle(p,hero=true,watching=false) },
@@ -1908,13 +2036,14 @@ class MainActivity : Activity() {
     private fun confirmRecent(p:Program) {
         if(settingsSuspended)return
         val epoch=settingsGeneration
+        val mode=HomeModes.generation(this)
         val at=System.currentTimeMillis()
         // Package refresh clears the icon queue. Use a distinct handler so a manual correction survives it.
         Handler(loader.looper).post {
-            val saved=runCatching { playback.confirm(p,eventAt=at,settingsGeneration=epoch) }.getOrDefault(false)
+            val saved=runCatching { playback.confirm(p,eventAt=at,settingsGeneration=epoch,modeGeneration=mode) }.getOrDefault(false)
             ui.post {
-                if(visible && !isFinishing && !isDestroyed && !settingsSuspended && epoch==settingsGeneration) {
-                    if(saved)startContent()
+                if(visible && !isFinishing && !isDestroyed && !settingsSuspended && epoch==settingsGeneration && mode==HomeModes.generation(this)) {
+                    if(saved) { deskSelection=null;deskStage?.resetSelection();startContent() }
                     Toast.makeText(this,if(saved)"Recent viewing corrected on this TV" else "Could not save recent viewing",Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1933,7 +2062,7 @@ class MainActivity : Activity() {
             .setNeutralButton("Choose services") { _,_->chooseRecommendationServices() }
             .setNegativeButton("Back") { _,_->programInfo(p) }.showReadable()
     }
-    private fun withTitlePreferences(value:HomeContent)=value.copy(
+    private fun withTitlePreferences(value:HomeContent)=personal.filterHome(value).copy(
         hiddenHeroTitles=settings.getStringSet("hiddenHeroTitles",emptySet()).orEmpty().toSet(),
         hiddenWatchingTitles=settings.getStringSet("hiddenWatchingTitles",emptySet()).orEmpty().toSet())
     private fun chooseViewingHistory() {
@@ -1986,15 +2115,16 @@ class MainActivity : Activity() {
             }
         })
     }
-    private fun programDetails(p:Program) {
-        val original=actionProgram(p)
+    private fun programDetails(selected:Program) {
+        val p=SpoilerPolicy.display(selected, spoilers)
+        val original=actionProgram(selected)
         val progress=if(p.duration>0)"Progress: ${(p.progress*100).toInt()}% · ${(p.duration-p.position).coerceAtLeast(0)/60_000} min remaining\n" else ""
         val detail=listOf(p.detail,progress,p.summary.ifBlank { "No synopsis supplied by this source." },
             if(p.catalog)"${p.sourceName} catalog. Streaming availability is unconfirmed." else "Shared by ${p.app}. Availability depends on that app and your subscription.").joinToString("\n\n")
         val body=text(detail,24).apply { maxLines=Int.MAX_VALUE; ellipsize=null; setPadding(px(30),px(20),px(30),px(20)) }
         val scroll=ScrollView(this).apply { isFocusable=true; addView(body) }
         AlertDialog.Builder(this).setTitle(p.title).setView(scroll)
-            .setPositiveButton("Open / actions") { _,_->titleDestinations(p) }
+            .setPositiveButton("Open / actions") { _,_->titleDestinations(selected) }
             .setNeutralButton(if(personal.isSaved(original))"Remove saved" else "Save to Watchlist") { _,_->
                 val changed=if(personal.isSaved(original))personal.removeSaved(original) else personal.save(original)
                 if(!changed && personal.lastError!=null)Toast.makeText(this,personal.lastError,Toast.LENGTH_LONG).show()
@@ -2004,9 +2134,7 @@ class MainActivity : Activity() {
     }
     private fun titleDestinations(selected:Program) {
         val p=actionProgram(selected)
-        val matches=(listOf(p)+content.watching+personal.watchlist()+content.suggestions+content.discover+content.trending+content.newReleases)
-            .filter { ContentIdentity.key(it)==ContentIdentity.key(p) }.distinctBy { it.packageName }
-        val choices=matches.map { item->"Open ${item.app}" to { openProgram(item) } }.toMutableList()
+        val choices=resumeFor(selected).actions().toMutableList()
         if(selected.sourceUrl.startsWith("https://"))choices+="View source" to { safeStart(Intent(Intent.ACTION_VIEW,Uri.parse(selected.sourceUrl)),"Source") }
         dialog(p.title,choices)
     }
@@ -2030,6 +2158,10 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle(title).setView(scroll).setPositiveButton("Close",null).showReadable()
     }
     override fun dump(prefix:String,fd:java.io.FileDescriptor?,out:java.io.PrintWriter,args:Array<out String>?) {
+        if (recovery.active || guest) {
+            out.println(if (recovery.active) "prettTV Safe Home" else "prettTV Guest mode")
+            return
+        }
         if(args?.contains("--home-health")==true) { out.println(health.report()); return }
         val recovery=args?.indexOf("--configure-stock-recovery") ?: -1
         if(recovery>=0) {

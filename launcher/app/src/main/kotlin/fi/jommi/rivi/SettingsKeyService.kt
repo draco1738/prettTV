@@ -51,7 +51,7 @@ open class SettingsKeyService(manufacturer:String=Build.MANUFACTURER):Accessibil
         return decision!=SettingsKeyPolicy.Decision.PASS
     }
 
-    protected open fun shortcutsPaused():Boolean=StockRecoveryStore.paused(this)
+    protected open fun shortcutsPaused():Boolean=HomeModes.safe(this) || StockRecoveryStore.paused(this)
     protected open fun isControllerKey(event:KeyEvent):Boolean=RemoteAppLauncher.isController(event)
     protected open fun toggleBluetooth() { BluetoothControlSession.toggle(this) }
 

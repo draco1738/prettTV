@@ -71,6 +71,7 @@ class EarthCamDreamService : DreamService() {
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
+        if (HomeModes.paused(this)) { finish(); return }
         dreaming = true
         handler.postDelayed(startDeadline, 3500)
         scheduleVisibleFrame()

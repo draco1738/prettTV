@@ -39,9 +39,9 @@ TV Bro appears in prettTV's Library as a normal installed TV app. Hiding it from
 
 ### Optional website tiles
 
-The separate [7Movies shortcut](../launcher/webshortcut/README.md) adds a dark app tile that opens the website's Discover page in TV Bro. It reuses the selected tab and the browser's existing sessions and blocking settings. The shortcut requests no permissions and finishes after opening the browser; it is not a standalone streaming client or an official website app. It is built separately and is not added to the prettTV + RBTV bundle.
+The separate [WMovies shortcut](../launcher/webshortcut/README.md) adds a dark app tile that opens the WMovies homepage in TV Bro. It reuses the selected tab and the browser's existing sessions and blocking settings. The shortcut requests no permissions and finishes after opening the browser; it is not a standalone streaming client or an official website app. It is built separately and is not added to the prettTV + RBTV bundle.
 
-The separate [Globe TV shortcut](../launcher/globetv/README.md) opens [Globe TV's US live-TV page](https://globetv.app/tv?country=united-states), with other countries available through the website's selector. It also uses TV Bro's selected tab, existing sessions and filtering. Its dark globe artwork is original to the shortcut. It requests no permissions, does not include a player, and is not an official Globe TV app. Installing it adds an independent **Globe TV** entry to the TV app library; the 7Movies shortcut and prettTV launcher remain separate.
+The separate [Globe TV shortcut](../launcher/globetv/README.md) opens [Globe TV's US live-TV page](https://globetv.app/tv?country=united-states), with other countries available through the website's selector. It also uses TV Bro's selected tab, existing sessions and filtering. Its dark globe artwork is original to the shortcut. It requests no permissions, does not include a player, and is not an official Globe TV app. Installing it adds an independent **Globe TV** entry to the TV app library; the WMovies shortcut and prettTV launcher remain separate.
 
 ## Browser ad blocking
 

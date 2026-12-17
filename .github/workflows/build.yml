@@ -35,7 +35,7 @@ jobs:
       - name: Keep optional website shortcut build
         uses: actions/upload-artifact@v4
         with:
-          name: sevenmovies-debug-signed-ci-build
+          name: wmovies-debug-signed-ci-build
           path: launcher/webshortcut/build/outputs/apk/release/webshortcut-release.apk
       - name: Keep optional Globe TV shortcut build
         uses: actions/upload-artifact@v4

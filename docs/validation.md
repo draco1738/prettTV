@@ -2,6 +2,38 @@
 
 [← prettTV](../README.md) · [Documentation](README.md) · [Run the checks](stability-testing.md)
 
+## 0.9.0 candidate
+
+**After Hours and Director’s Desk · version code 41.** The first owner launch adopts After Hours. Switching back to C · Balanced records the explicit choice. The new visual fixtures cover the queue, hero, three shortcut positions, app navigation and returning from the editor.
+
+| Check | Result |
+| --- | --- |
+| Windows JVM suite | 802 passed, zero failures, one skipped symlink case in SmartCleanupPolicyTest |
+| Android builds | Signed launcher, isolated stability app, instrumentation APK, test fixture and both website shortcuts built |
+| Release lint | Launcher had zero errors and 29 warnings. Both shortcut modules had no findings. |
+| Upgrade check | The 0.9.0 package matches 0.8.1’s application ID, signing certificate and five requested permissions |
+| Native visual checks | Compiled. Still pending on an awake television, including the app return path and both text sizes. |
+
+The local APK is a candidate build. These checks do not publish a release or advance an updater channel.
+
+## 0.8.0 candidate
+
+**16 December 2026 · code 39 · [tested source](https://github.com/draco1738/prettTV/commit/2aa4643f71d698508e20504f2c2655f404f5f70f).** The candidate builds on the 0.7.0 branch. The release verifier ran locally with an Experimental channel plan. No release or tag was created.
+
+| Check | Observed result |
+| --- | --- |
+| Android build | Signed launcher, isolated stability and instrumentation APKs, test app and both website shortcuts assembled. |
+| JVM suite | 770 passed across 65 suites. Zero failures or errors. One symbolic-link case skipped on this Windows host. |
+| Android lint | Zero errors, 29 existing launcher warnings and no shortcut warnings. |
+| Host tooling | Passed 10 distribution tests, 12 portable backup checks and 8 performance comparator and preflight checks. |
+| Install and recovery simulation | Bash, Windows PowerShell 5.1 and PowerShell 7 each passed 10 cases using the new bundle and skipped one Windows symbolic-link case. All 32 recovery scenarios and the ADB pipeline checks passed against test doubles. |
+| Signed artifacts | Verified the actual package identities, versions, pinned APK v2 signatures, updater manifest, checksums, bundled scripts and embedded APKs. |
+| Performance lab | Both isolated release APKs assembled. No device timings were collected. |
+
+The signed launcher SHA-256 is `5e22b7a0d970a0626e6b92230b5913169619431aaa2cdfd8bc0c887f27fe173b`. The companion bundle SHA-256 is `8874cac36c8d9b52d2f1bc186271d442afd6f81ab195007c0ee2660616fca5a7`.
+
+**Pending device validation.** ADB listed no attached device during the check. No upgrade, remote input, audio route change, screensaver selection or Home replacement took place. Run the [isolated checks and physical acceptance checklist](stability-testing.md#080-home-and-recovery), including the one-hour soak and a matched performance comparison, before promoting this candidate. The tests above establish no measured speedup or guarantee of direct playback in a particular streaming app.
+
 ## 0.7.0 candidate
 
 **16 December 2026 · code 38 · [tested source](https://github.com/draco1738/prettTV/commit/de698755c00f41c61e1b718652f0b692c7858e36).** The candidate includes the changes through [PR 9](https://github.com/draco1738/prettTV/pull/9) and the [installer and recovery fixes](https://github.com/draco1738/prettTV/commit/1b4ad6a26c2be5fa7e5ea410a16fe880c6c656d7). The latest published release at the time of these checks was [v0.6.2](https://github.com/draco1738/prettTV/releases/tag/v0.6.2). No TV installation or release took place.

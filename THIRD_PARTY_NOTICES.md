@@ -79,6 +79,10 @@ The optional [EarthCam idle handoff](docs/earthcam-idle.md) is independently wri
 
 Programme Guide titles use Oswald by the Oswald Project Authors, distributed under the SIL Open Font License 1.1. The bundled license is in launcher/app/src/main/assets/oswald-license.txt. Source: https://github.com/googlefonts/OswaldFont
 
+## After Hours artwork
+
+The local artwork sheet in `launcher/app/src/main/res/drawable-nodpi/desk_scenes.webp` was created for the prettTV design study with OpenAI image generation. The stadium and racing scenes identify Live sports and Moonlight. The city scene appears before a viewing source is available. These illustrations do not identify a real team, game or playback session. Show artwork comes from the existing provider and artwork pipeline.
+
 ## Barlow
 
 Navigation, labels and controls use Barlow by the Barlow Project Authors under the SIL Open Font License 1.1. The license is included in launcher/app/src/main/assets/barlow-license.txt. Source: https://github.com/jpt/barlow

@@ -1,0 +1,8 @@
+<resources>
+    <string name="oled_clock_name">prettTV OLED clock</string>
+    <string name="oled_clock_intro">The clock moves each minute on a black screen. It shows a recent temperature when Home weather is available. Preview keeps your current screensaver. Press Back or OK to close it.</string>
+    <string name="oled_clock_preview">Preview</string>
+    <string name="oled_clock_settings">TV screensaver settings</string>
+    <string name="oled_clock_missing">This TV has no screensaver shortcut. Look for Screensaver or Ambient mode in TV settings. If available, choose prettTV OLED clock.</string>
+    <string name="oled_clock_detail">%1$s   ·   %2$s</string>
+</resources>

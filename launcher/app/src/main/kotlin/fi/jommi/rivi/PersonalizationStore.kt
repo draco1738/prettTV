@@ -6,9 +6,10 @@ import org.json.JSONObject
 
 /** Private, versioned state. Instances share one lock and always re-read current preferences. */
 class PersonalizationStore internal constructor(private val prefs:android.content.SharedPreferences,
-    private val playback:android.content.SharedPreferences) {
+    private val playback:android.content.SharedPreferences,
+    private val privacy:HomePrivacyGate=HomePrivacyGate()) {
     constructor(context:Context):this(context.getSharedPreferences(PREFS_NAME,Context.MODE_PRIVATE),
-        context.getSharedPreferences("prett-playback",Context.MODE_PRIVATE))
+        context.getSharedPreferences("prett-playback",Context.MODE_PRIVATE),HomePrivacyGate(context))
     companion object {
         const val PREFS_NAME = "prett-personalization"
         private const val STATE_KEY = "state"
@@ -63,12 +64,21 @@ class PersonalizationStore internal constructor(private val prefs:android.conten
             strings(array(state,"teams"))
             if (state.has("reminders")) require(state.opt("reminders") is Boolean)
             objectValue(state,"consumed")?.let { consumed -> consumed.keys().forEach { number(consumed,it) } }
+            if(state.has("personalHome"))require(state.opt("personalHome") is Boolean) { "Invalid Personal Home setting" }
+            objectValue(state,"ownership")?.let { items ->
+                items.keys().forEach { key ->
+                    val item=items.optJSONObject(key) ?: error("Invalid ownership record")
+                    require(key.isNotBlank() && (item.opt("name") as? String)?.isNotBlank()==true &&
+                        (item.opt("choice") as? String) in setOf("MINE","NOT_MINE")) { "Invalid title ownership" }
+                }
+            }
         }
     }
 
     var onUndoChanged:(()->Unit)?=null
     private val history = UndoHistory(onChanged={ onUndoChanged?.invoke() })
     private var historyGeneration=SettingsBackupGuard.generation
+    private var historyModeGeneration=privacy.generation
     private var cachedRaw: String? = null
     private var cachedState: State? = null
     var lastError: String? = null
@@ -81,23 +91,92 @@ class PersonalizationStore internal constructor(private val prefs:android.conten
         val teams: Set<String> = emptySet(),
         val reminders: Boolean = false,
         val consumed: Map<String, Long> = emptyMap(),
+        val personalHome:Boolean=false,
+        val ownership:Map<String,OwnershipChoice> = emptyMap(),
     )
 
-    fun watchlist(): List<Program> = read().saved.sortedByDescending { it.savedAt }.map { it.program }
+    fun personalHomeEnabled()=read().personalHome
+    fun setPersonalHomeEnabled(enabled:Boolean):Boolean {
+        val change=update { it.copy(personalHome=enabled) } ?: return false
+        recordUndo("Personal Home",change.generation) { update { it.copy(personalHome=change.first.personalHome) } }
+        return true
+    }
+    /** Explicit choices follow the normalized title across services. Automatic evidence
+     * remains scoped to the exact app and title. Neither action changes viewing order. */
+    internal fun ownershipSnapshot()=read().ownership
+    fun ownership(p:Program)=ownershipSnapshot()[p.titleKey]?.choice ?: TitleOwnership.AUTO
+    fun isMine(p:Program):Boolean {
+        if(!privacy.allowed())return false
+        return mine(p,ownership(p))
+    }
+    private fun mine(p:Program,choice:TitleOwnership):Boolean {
+        return when(choice) {
+            TitleOwnership.MINE -> true
+            TitleOwnership.NOT_MINE -> false
+            TitleOwnership.AUTO -> try { playback.getLong("played:"+p.packageName+"|"+p.titleKey,0)>0 }
+                catch(_:ClassCastException) { false }
+        }
+    }
+    fun setOwnership(p:Program,choice:TitleOwnership):Boolean {
+        if(p.titleKey.isBlank())return false
+        return setChoice(p.titleKey,if(choice==TitleOwnership.AUTO)null else OwnershipChoice(p.title.trim(),choice))
+    }
+    fun excludedTitles():List<Pair<String,String>> = read().ownership.filterValues { it.choice==TitleOwnership.NOT_MINE }
+        .map { (key,item) -> key to item.name }.sortedBy { it.second.lowercase() }
+    fun resetOwnership(key:String)=setChoice(key,null)
+    private fun setChoice(key:String,value:OwnershipChoice?):Boolean {
+        fun State.withChoice(item:OwnershipChoice?)=copy(ownership=if(item==null)ownership-key else ownership+(key to item))
+        val change=update { it.withChoice(value) } ?: return false
+        val label=when(value?.choice) {
+            TitleOwnership.MINE -> "Mark as mine"
+            TitleOwnership.NOT_MINE -> "Mark as not mine"
+            else -> "Reset title ownership"
+        }
+        recordUndo(label,change.generation) { update { it.withChoice(change.first.ownership[key]) } }
+        return true
+    }
+    internal fun filterWatching(rows:List<Program>):List<Program> {
+        if(!privacy.allowed())return emptyList()
+        val state=read()
+        if(!state.personalHome && state.ownership.isEmpty())return rows
+        return rows.filter { p ->
+            val choice=state.ownership[p.titleKey]?.choice ?: TitleOwnership.AUTO
+            if(state.personalHome)mine(p,choice) else choice!=TitleOwnership.NOT_MINE
+        }
+    }
+    /** Also safe on already delivered snapshots. Never reconstruct a hidden or absent row. */
+    fun filterHome(content:HomeContent):HomeContent {
+        if(!privacy.allowed())return HomeContent(viewingHistoryMode=content.viewingHistoryMode)
+        val state=read()
+        if(!state.personalHome && state.ownership.isEmpty())return if(content.personalHome)content.copy(personalHome=false) else content
+        fun allowed(p:Program)=state.ownership[p.titleKey]?.choice!=TitleOwnership.NOT_MINE
+        return content.copy(personalHome=state.personalHome,watching=filterWatching(content.watching),suggestions=content.suggestions.filter(::allowed),
+            discover=content.discover.filter(::allowed),trending=content.trending.filter(::allowed),
+            newReleases=content.newReleases.filter(::allowed),liveSports=content.liveSports.filter(::allowed),
+            newEpisodes=content.newEpisodes.filter { allowed(it.program) })
+    }
+    fun watchlist(): List<Program> = read().let { state ->
+        state.saved.sortedByDescending { it.savedAt }.map { it.program }
+            .filterNot { state.ownership[it.titleKey]?.choice==TitleOwnership.NOT_MINE }
+    }
     fun isSaved(program: Program) = read().saved.any { it.key == ContentIdentity.key(program) }
-    fun followedShows(): List<FollowedShow> = read().followed.sortedByDescending { it.followedAt }
+    fun followedShows(): List<FollowedShow> = read().let { state ->
+        state.followed.sortedByDescending { it.followedAt }
+            .filterNot { state.ownership[it.program.titleKey]?.choice==TitleOwnership.NOT_MINE }
+    }
     fun isFollowed(program: Program) = read().followed.any { it.key == ContentIdentity.key(program) }
     fun rowPreferences() = read().rows
     fun recommendationFeedback() = PersonalizationPolicy.feedback(read().dismissed)
     /** Migration only: supply raw feed rows before recommendation exclusions are applied. */
-    fun rememberDismissedTitles(programs: List<Program>,settingsGeneration:Long=SettingsBackupGuard.generation) {
+    fun rememberDismissedTitles(programs: List<Program>,settingsGeneration:Long=SettingsBackupGuard.generation,
+        modeGeneration:Long=privacy.generation) {
         if (programs.isEmpty() || read().dismissed.all { it.titleKey.isNotBlank() }) return
-        update(settingsGeneration) { state -> state.copy(dismissed = PersonalizationPolicy.rememberDismissedTitles(state.dismissed, programs)) }
+        update(settingsGeneration,modeGeneration) { state -> state.copy(dismissed = PersonalizationPolicy.rememberDismissedTitles(state.dismissed, programs)) }
     }
     fun favoriteTeams() = read().teams
     fun kickoffRemindersEnabled() = read().reminders
     private fun refreshUndoGeneration() {
-        if(historyGeneration!=SettingsBackupGuard.generation)clearUndoHistory()
+        if(historyGeneration!=SettingsBackupGuard.generation || historyModeGeneration!=privacy.generation || !privacy.allowed())clearUndoHistory()
     }
     fun canUndo():Boolean { refreshUndoGeneration();return history.canUndo() }
     fun undoLabel():String? { refreshUndoGeneration();return history.label() }
@@ -105,9 +184,9 @@ class PersonalizationStore internal constructor(private val prefs:android.conten
         refreshUndoGeneration()
         try { history.undo() } catch (_: IllegalStateException) { null }
     }
-    fun clearUndoHistory() { historyGeneration=SettingsBackupGuard.generation;history.clear() }
+    fun clearUndoHistory() { historyGeneration=SettingsBackupGuard.generation;historyModeGeneration=privacy.generation;history.clear() }
     fun recordUndo(label:String,settingsGeneration:Long=SettingsBackupGuard.generation,action:()->Unit) {
-        SettingsBackupGuard.tryWrite(settingsGeneration) { refreshUndoGeneration();history.add(label,action) }
+        SettingsBackupGuard.tryWrite(settingsGeneration) { refreshUndoGeneration();if(privacy.allowed())history.add(label,action) }
     }
 
     fun save(program: Program, now: Long = System.currentTimeMillis()): Boolean {
@@ -135,8 +214,10 @@ class PersonalizationStore internal constructor(private val prefs:android.conten
     }
 
     /** Only our confirmed played: records count; provider timestamps are never evidence. */
-    fun consumePlaybackHistory(rows: List<Program>,settingsGeneration:Long=SettingsBackupGuard.generation):Int =
+    fun consumePlaybackHistory(rows: List<Program>,settingsGeneration:Long=SettingsBackupGuard.generation,
+        modeGeneration:Long=privacy.generation):Int =
         SettingsBackupGuard.writeResult(0,settingsGeneration) {
+        if(!privacy.allowed(modeGeneration))return@writeResult 0
         val saved = read().saved
         val candidates = (rows + saved.map { it.program }).distinctBy { it.packageName + "|" + it.titleKey }
         val evidence = candidates.mapNotNull { program ->
@@ -147,16 +228,18 @@ class PersonalizationStore internal constructor(private val prefs:android.conten
                 catch (_: ClassCastException) { 0 }
             if (stamp > 0) program to stamp else null
         }
-        consume(evidence)
+        consume(evidence,modeGeneration)
     }
 
     fun consumeConfirmedPlayback(program: Program, eventAt: Long): Int = consume(listOf(program to eventAt))
 
-    private fun consume(evidence: List<Pair<Program, Long>>): Int {
-        val change = update { state ->
+    private fun consume(evidence: List<Pair<Program, Long>>,modeGeneration:Long=privacy.generation): Int {
+        val change = update(modeGeneration=modeGeneration) { state ->
             val removed = state.saved.mapNotNull { saved ->
+                if(state.ownership[saved.program.titleKey]?.choice==TitleOwnership.NOT_MINE)return@mapNotNull null
                 evidence.filter { (program, stamp) ->
-                    PersonalizationPolicy.canConsume(saved, program, stamp, state.consumed[saved.key] ?: 0)
+                    state.ownership[program.titleKey]?.choice!=TitleOwnership.NOT_MINE &&
+                        PersonalizationPolicy.canConsume(saved, program, stamp, state.consumed[saved.key] ?: 0)
                 }.maxOfOrNull { it.second }?.let { saved.key to it }
             }.toMap()
             if (removed.isEmpty()) state else state.copy(
@@ -230,14 +313,16 @@ class PersonalizationStore internal constructor(private val prefs:android.conten
     }
 
     /** Export contains preferences, never recovery keys or streaming authentication. */
-    fun exportJson(): String = synchronized(stateLock) { encode(readLocked()).toString() }
+    fun exportJson(): String = encode(read()).toString()
     fun importJson(raw: String): Boolean = SettingsBackupGuard.writeResult(false) { synchronized(stateLock) {
+        val modeGeneration=privacy.generation
+        if(!privacy.allowed(modeGeneration))return@synchronized false
         lastError = null
         if (!withinLimit(raw)) { lastError = "Settings file exceeds the 8 MB limit."; return@synchronized false }
         val parsed = try { validateStateImport(raw); decode(JSONObject(raw)) } catch (_: Exception) { null } ?: return@synchronized false
         val encoded = encode(parsed).toString()
         if (!withinLimit(encoded)) { lastError = "Settings file exceeds the 8 MB limit."; return@synchronized false }
-        write(encoded, parsed)
+        if(!privacy.publish(modeGeneration) { write(encoded,parsed) })return@synchronized false
         history.clear()
         true
     } }
@@ -245,15 +330,16 @@ class PersonalizationStore internal constructor(private val prefs:android.conten
     private fun valid(program: Program) = program.title.isNotBlank() && program.packageName.isNotBlank()
     private fun programTextLength(p: Program) = listOf(p.id,p.title,p.detail,p.art,p.packageName,p.app,p.intentUri,
         p.sourceUrl,p.summary,p.sourceName,p.detailUri,p.mediaType,p.genres,p.imdbId,p.posterArt).sumOf { it.length.toLong() }
-    private fun read() = synchronized(stateLock) { readLocked() }
+    private fun read() = synchronized(stateLock) { if(privacy.allowed())readLocked() else State() }
     private fun readLocked(): State = try {
         val raw = prefs.getString(STATE_KEY, "{}") ?: "{}"
         if (raw == cachedRaw && cachedState != null) cachedState!!
         else (decode(JSONObject(raw)) ?: State()).also { cachedRaw = raw; cachedState = it }
     } catch (_: Exception) { State() }
     private data class Change(val first:State,val second:State,val generation:Long)
-    private fun update(settingsGeneration:Long=SettingsBackupGuard.generation,change:(State)->State):Change? =
+    private fun update(settingsGeneration:Long=SettingsBackupGuard.generation,modeGeneration:Long=privacy.generation,change:(State)->State):Change? =
         SettingsBackupGuard.writeResult<Change?>(null,settingsGeneration) { synchronized(stateLock) {
+        if(!privacy.allowed(modeGeneration))return@synchronized null
         // A future version must not be silently overwritten by an older installed build.
         val raw = try { JSONObject(prefs.getString(STATE_KEY, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
         lastError = null
@@ -269,7 +355,7 @@ class PersonalizationStore internal constructor(private val prefs:android.conten
             lastError = "Watchlist storage is full. Remove a saved title before adding another."
             return@synchronized null
         }
-        write(encoded, next)
+        if(!privacy.publish(modeGeneration) { write(encoded,next) })return@synchronized null
         Change(previous,next,settingsGeneration)
     } }
     private fun withinLimit(raw: String) = raw.length <= MAX_IMPORT_BYTES && raw.toByteArray(Charsets.UTF_8).size <= MAX_IMPORT_BYTES
@@ -280,6 +366,10 @@ class PersonalizationStore internal constructor(private val prefs:android.conten
     }
 
     private fun encode(state: State) = JSONObject().put("version", VERSION)
+        .put("personalHome",state.personalHome)
+        .put("ownership",JSONObject().apply { state.ownership.forEach { (key,item) ->
+            put(key,JSONObject().put("name",item.name).put("choice",item.choice.name))
+        } })
         .put("watchlist", JSONArray().apply { state.saved.forEach { put(JSONObject().put("program", programJson(it.program)).put("savedAt", it.savedAt)) } })
         .put("followed", JSONArray().apply { state.followed.forEach { put(JSONObject().put("program", programJson(it.program)).put("followedAt", it.followedAt)) } })
         .put("dismissed", JSONArray().apply { state.dismissed.forEach {
@@ -297,7 +387,15 @@ class PersonalizationStore internal constructor(private val prefs:android.conten
         val sizes = rows.optJSONObject("sizes") ?: JSONObject()
         val limits = rows.optJSONObject("limits") ?: JSONObject()
         val consumed = json.optJSONObject("consumed") ?: JSONObject()
+        val ownership=json.optJSONObject("ownership") ?: JSONObject()
         return State(
+            personalHome=json.optBoolean("personalHome",false),
+            ownership=ownership.keys().asSequence().mapNotNull { key ->
+                val item=ownership.optJSONObject(key) ?: return@mapNotNull null
+                val choice=TitleOwnership.entries.firstOrNull { it.name==item.optString("choice") && it!=TitleOwnership.AUTO }
+                    ?: return@mapNotNull null
+                key to OwnershipChoice(item.optString("name",key),choice)
+            }.toMap(),
             saved = objects(json.optJSONArray("watchlist")).mapNotNull { item ->
                 parseProgram(item.optJSONObject("program"))?.let { SavedTitle(ContentIdentity.key(it), it, item.optLong("savedAt").coerceAtLeast(0)) }
             }.distinctBy { it.key },

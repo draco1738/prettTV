@@ -2,14 +2,40 @@
 
 [Documentation](README.md) · [Project home](../README.md) · [Content and sports](content-and-sports.md)
 
-Choose a layout, arrange your apps and use the remote to move through your Home screen. The same apps, viewing history and feeds are available in all three layouts.
+Choose a layout, arrange your apps and use the remote to move through your Home screen. The same apps, viewing history and feeds are available in all four layouts.
 
-> [!NOTE]
-> This page describes **0.6.3** source behavior. Actual checks, evidence and limitations are recorded by version in [Validation](validation.md); a control description is not a claim that every device or app supports it.
+The controls below describe the 0.9.0 development branch. [Validation](validation.md) separates local checks from physical TV observations.
 
-**Focus motion:** Settings → Home & apps → Focus motion offers Classic (the existing lift and artwork slide) or Quiet (a smaller 120 ms lift with still artwork). Classic remains the default. Both preserve the black cards, white focus outline and remote navigation. [Performance and memory behavior](lightweight-home.md).
+## Personal Home
 
-prettTV's OLED theme uses pure-black backgrounds and app tiles, black dialogs and buttons, with white text and a thin white focus outline. Brand marks and program artwork retain their color; the hero uses a compact Resume button that stays black when selected. The theme covers all three Home layouts and prettTV's own utility screens; it does not restyle streaming apps, Google voice results or Android Settings.
+Open **Settings → Shows & recommendations → Personal Home**. The default stays off. Turn it on to filter the hero and Continue watching by supported local playback and your explicit choices. The most recent viewing evidence sets the order. In **This TV only**, marking a title as yours still requires local playback to put it in the viewing row.
+
+- Hold OK on a title and choose **More options → Whose title is this?** Use **Mine** for a shared-account title you want to keep. **Not mine** also excludes that title from recommendations, Watchlist and playback tracking. These choices use the title across services, so two works with the same name can be grouped.
+- Choose **Use local playback** to undo a manual choice. Recover an excluded title through **Personal Home → Review exclusions**. The top-bar **Undo** reverses a recent change.
+- **Spoiler protection** starts on. Identifiable unstarted episodes and new episode alerts hide artwork, episode names in the synopsis and the description. The show name, episode number and available playback target remain usable. An already-started episode keeps its image. Providers that omit episode metadata or put spoilers in a show title can defeat this filter.
+- **Settings → Home & apps → Start Guest mode** replaces recommendations and personal rows with an alphabetical app library and app-only search. Use **Settings → End Guest mode** to return. Guest mode persists across restarts and has no PIN. Anyone with the remote can exit. It pauses prettTV recording and skips changes seen on the first fresh provider read after exit. Apps keep their own accounts and can send delayed history changes that prettTV cannot attribute to a person.
+
+## Search and resume
+
+Type part of an app, title, service, genre or year. The first results come from installed apps. A background worker searches the available local playback records, Watchlist, new episodes and loaded catalogs. Search does not sign into services, scrape their private libraries or sync a Google Watchlist.
+
+Selecting a card tries a matching destination in the installed app. Under **More options → Choose streaming service**, select a different source or explicitly prefer a verified alternative for this title. **Use automatic choice** removes that preference. A possible name match requires a manual choice. When a reliable direct link is unavailable, the app opens and you can find the title there. A streaming app still controls its final screen and playback.
+
+## Recent apps and focus
+
+Hold OK on the **Home** tab or open **Settings → Home & apps → Recent apps**. Two Home presses within about half a second also work if Android passes both intents to prettTV. The first press stays immediate. The switcher lists the six most recent eligible apps launched through prettTV and skips apps hidden from Your apps. It never installs a global remote listener or changes native volume controls.
+
+The Guide keeps text and controls anchored as focused landscape artwork moves slightly. Long titles can shrink within a narrow range before wrapping or truncation. **Settings → Home & apps → Focus motion → Quiet** keeps pictures still. Native Android animation settings are respected.
+
+## Audio, idle screen and recovery
+
+| Control | Use |
+| --- | --- |
+| **TV & audio → Audio devices → Audio presets** | Press OK to switch. Hold OK to save the verified current output. Headphones starts on Bluetooth, Movies on HDMI ARC and Gaming on TV speakers. A missing route stays unavailable. Mappings belong to this device. They leave audio delay, volume and Bluetooth power alone. |
+| **TV & audio → OLED screensaver** | Preview the clock with the TV’s time format. It moves each minute and can show a fresh local temperature. Weather stays hidden in Guest and Safe modes. Select the dream in Android settings separately if your TV exposes it. |
+| **Support → Smart cleanup** | Review storage below 1 GB or 10% free, apps last seen at least 30 days ago, and measurable caches of 100 MB or more. Unknown usage stays unknown. Other apps open Android App info. Clearing prettTV artwork requires confirmation and only removes the unchanged files reviewed. |
+| **Support → Safe Home** | Use a lightweight grid of installed apps without personal rows, feeds or artwork. Choose **Exit Safe Home** to retry. Three confirmed early crashes in two minutes also trigger it. A background kill does not qualify. This is separate from the double-confirmed stock restore. |
+| **Support → Updates** | Stable is the default. Beta and Experimental require opt-in. Returning to Stable waits for a newer version code. Read the [channel rules](../tools/update-channels.md) before switching. |
 
 ## Choose a layout
 
@@ -19,11 +45,23 @@ Open **Settings → Home & apps → Layout** to switch. Every layout uses the sa
 | --- | --- |
 | **A · Cinema** | Wide feature with content rows below. |
 | **B · Quiet** | Apps first, followed by content rows. |
-| **C · Balanced** | Large resume feature, three portrait discovery cards, Browse shows and one finite app row. The default layout. |
+| **C · Balanced** | Large resume feature, three portrait discovery cards, Browse shows and one finite app row. |
+| **After Hours** | Recent titles on the left, one large picture and three numbered shortcuts on the right. The default in 0.9.0. |
 
 The default rows below Your apps are **Continue watching · Shows → Continue watching · Movies → Watchlist → New episodes → Live sports → Suggestions → Discover → Trending → New releases**. New episodes appears only when unread alerts exist. The large feature uses the most recent eligible viewing record; [how viewing order works](content-and-sports.md#continue-watching-and-the-large-feature) explains the available data and fallback.
 
 Continue watching applies new chronological ordering immediately and keeps the selected title focused. The hero follows the latest eligible record. Changes in app-published playback progress can contribute a separately stored observation; refreshed timestamps alone cannot. Provider observations may be delayed or come from a shared account, remain separate from confirmed local viewing and do not automatically remove titles from Watchlist.
+
+## After Hours and Director’s Desk
+
+The first owner launch after updating selects After Hours. **Settings → Home & apps → Layout → C · Balanced** restores the previous design. Cinema and Quiet remain available. Choosing a layout leaves your app order and watch history alone.
+
+- **Up / Down** moves through up to five recent titles. **OK** opens the selected title. A service that supplies no usable resume link may open its app instead. Hold OK for title options. **Back** returns to the newest eligible title.
+- **Right** moves to the picture. **Down** from there reaches the three shortcuts, then your apps. With Home open, digits **1–3** open the matching shortcuts. Using a number while the strip is hidden brings it back.
+- **Hold OK on a shortcut** to replace it, move it left or right, widen it or return it to automatic selection. Pick from visible apps, available shows and movies, or the Live sports row. If a saved destination disappears, an available one fills in until it returns.
+- **Settings → Home & apps → Director’s Desk** lets you edit all three slots. **Expand After Hours** hides the shortcuts without erasing them. Choose **Show Director’s Desk** to bring them back.
+
+The title list excludes titles hidden from either the hero or Continue watching. If combined viewing history is empty, eligible picks appear under **Suggestions**. Personal Home and This TV only skip that fallback. Guest mode keeps the entire personalized layout hidden. Artwork, episode details and time remaining depend on the provider.
 
 ## Interface size, Undo and recommendations
 
@@ -183,7 +221,7 @@ Open **Settings → Home & apps → Customize rows**, select a row, then choose:
 | **Title limit** | 20, 40 or 60 entries for Suggestions, Discover, Trending and New releases. Default: 60. |
 | **Restore default rows** | Reset order, visibility, sizes and title limits. |
 
-Row preferences apply across A, B and C. Watchlist pagination is independent of discovery limits. The Library remains available below the content rows.
+Row preferences apply across all four layouts. Watchlist pagination is independent of discovery limits. The Library remains available below the content rows.
 
 ## Details, recommendations and undo
 
@@ -210,7 +248,7 @@ Alerts mean **“episode released,” not “confirmed available in your streami
 
 ## Weather beside the clock
 
-Open **Settings → TV & audio → Weather** and enter a **five-digit US ZIP code**. Setting a location enables weather; new installations start with it off and no preset location. Choose **°F or °C**; Fahrenheit is the default. The header shows the resolved place, a small condition icon and the temperature beside the existing clock in all three layouts. Changing the weather location does not change the TV's time zone or clock format.
+Open **Settings → TV & audio → Weather** and enter a **five-digit US ZIP code**. Setting a location enables weather; new installations start with it off and no preset location. Choose **°F or °C**; Fahrenheit is the default. The header shows the resolved place, a small condition icon and the temperature beside the existing clock in all four layouts. Changing the weather location does not change the TV's time zone or clock format.
 
 Weather uses nearby **NWS observation stations**, with the ZIP's approximate location supplied by Zippopotam.us. US ZIP lookup and NWS station coverage are both required; some locations or stations may have no usable reading. A station reading describes its surroundings and may differ from conditions at your home. prettTV does not request GPS permission or read your Google account's address.
 
@@ -228,7 +266,7 @@ If a title's viewing order is stale, hold OK → **I watched this most recently*
 
 ## Home diagnostics and browser recovery
 
-**If the pointer disappears**, hold OK on TV Bro, 7Movies or Globe TV and choose **App first aid → Restore cursor**. First try pressing Back once in TV Bro and tapping a direction. If that fails, **Reopen window** creates a fresh TV Bro window after confirmation. It can interrupt playback or lose an unsaved page. The control checks the browser activity and task before opening it. If the installed browser cannot be verified, use the on-screen manual steps.
+**If the pointer disappears**, hold OK on TV Bro, WMovies or Globe TV and choose **App first aid → Restore cursor**. First try pressing Back once in TV Bro and tapping a direction. If that fails, **Reopen window** creates a fresh TV Bro window after confirmation. It can interrupt playback or lose an unsaved page. The control checks the browser activity and task before opening it. If the installed browser cannot be verified, use the on-screen manual steps.
 
 **Restart browser** requires a separate confirmation and the same authorized local connection as Force stop. It stops TV Bro and requests a relaunch. Neither option clears browser storage. Both shortcuts use TV Bro, so restarting the browser can also affect your other tabs.
 

@@ -44,18 +44,19 @@ classpath = [jar("kotlin-stdlib-2.1.0.jar"), jar("annotations-13.0.jar"),
 source = repo / "launcher/app/src/main/kotlin/fi/jommi/rivi"
 files = [source / name for name in (
     "PlaybackHistory.kt", "ViewingHistoryMode.kt", "ProviderPlaybackPolicy.kt", "SettingsBackupGuard.kt", "PlaybackTracker.kt",
-    "PersonalizationStore.kt", "PersonalizationPolicy.kt", "LocalSettingsTransfer.kt",
+    "PersonalizationStore.kt", "PersonalizationPolicy.kt", "LocalSettingsTransfer.kt", "PersonalHome.kt", "HomeModes.kt", "ContentModel.kt",
+    "HomeLayoutSelection.kt", "DeskPins.kt",
 )]
 if args.repository:
-    files.extend(source / name for name in ("ContentRepository.kt", "CatalogTransport.kt", "CatalogPayload.kt", "ContentRefreshState.kt", "ContentModel.kt", "OfflineSnapshotStore.kt"))
+    files.extend(source / name for name in ("ContentRepository.kt", "CatalogTransport.kt", "CatalogPayload.kt", "ContentRefreshState.kt", "OfflineSnapshotStore.kt"))
 if args.negative_control:
     assert args.repository, "Negative controls require --repository"
     name, old, new = {
-        "hero-fallback": ("ContentModel.kt", "if(viewingHistoryMode==ViewingHistoryMode.COMBINED)", "if(true)"),
+        "hero-fallback": ("ContentModel.kt", "if(viewingHistoryMode==ViewingHistoryMode.COMBINED && !personalHome)", "if(true)"),
         "provider-source": ("PlaybackHistory.kt", "if(mode==ViewingHistoryMode.COMBINED)result", "if(true)result"),
         "match-metadata": ("PlaybackHistory.kt", "return titleOnly(matching.first())", "return matching.first()"),
-        "observed-metadata": ("PlaybackHistory.kt", "recordLocal(titleOnly(p),position,duration,eventAt,settingsGeneration)",
-                              "recordLocal(p,position,duration,eventAt,settingsGeneration)"),
+        "observed-metadata": ("PlaybackHistory.kt", "recordLocal(titleOnly(p),position,duration,eventAt,settingsGeneration,modeGeneration)",
+                              "recordLocal(p,position,duration,eventAt,settingsGeneration,modeGeneration)"),
         "session-duration": ("PlaybackTracker.kt", "duration?.takeIf { it>0 } ?: 0L", "duration?.takeIf { it>0 } ?: p.duration"),
     }[args.negative_control]
     original = source / name
@@ -65,7 +66,7 @@ if args.negative_control:
     copy.write_text(text.replace(old, new), encoding="utf-8")
     files[files.index(original)] = copy
     print("NEGATIVE CONTROL:", args.negative_control, "(isolated copy only)")
-tests = ["ViewingHistoryModeTest", "PlaybackPolicyTest", "ProviderPlaybackPolicyTest"]
+tests = ["ViewingHistoryModeTest", "PlaybackPolicyTest", "ProviderPlaybackPolicyTest", "PersonalHomeTest"]
 if args.repository:
     tests.append("ViewingHistoryRepositoryTest")
 files.extend(repo / "launcher/app/src/test/kotlin/fi/jommi/rivi" / (name + ".kt") for name in tests)

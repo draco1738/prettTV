@@ -229,10 +229,16 @@ internal object PortableSettingsBackup {
         val home=values.getValue("home")
         val personal=(values.getValue(PersonalizationStore.PREFS_NAME)["state"] as? String)?.let { org.json.JSONObject(it) }
         val hidden=(home["hiddenWatchingTitles"] as? Set<*>)?.size ?: 0
+        val layout=HomeLayout.parse(home["layout"] as? String)
+        val pins=DeskPins.decode(home[HomeLayoutSelection.PINS] as? String)
+        val shortcuts=if(layout==HomeLayout.DESK) {
+            val strip=if(pins.expanded)"hidden" else "visible"
+            "${pins.slots.count { it!=null }} pinned · Shortcut strip $strip\n"
+        } else ""
         val playback=(values.getValue("playback")["known"] as? String)?.let { org.json.JSONArray(it).length() } ?: 0
         fun safe(value:Any?)=value?.toString()?.filter { !it.isISOControl() }?.take(80) ?: "Default"
         return "Format: prettTV snapshot v1 · checksum and all four stores validated\n"+
-            "Home layout: ${safe(home["layout"])} · Interface: ${safe(home["interfaceSize"])}\n"+
+            "Home layout: ${layout.label} · Interface: ${safe(home["interfaceSize"])}\n"+shortcuts+
             "History source: ${safe(home["historySource"] ?: "COMBINED (default)")}\n"+
             "Watchlist: ${personal?.optJSONArray("watchlist")?.length() ?: 0} titles · Followed: ${personal?.optJSONArray("followed")?.length() ?: 0}\n"+
             "Hidden Continue watching titles: $hidden · Playback records: $playback\n"+

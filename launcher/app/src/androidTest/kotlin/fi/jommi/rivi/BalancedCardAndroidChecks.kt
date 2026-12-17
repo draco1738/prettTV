@@ -1,5 +1,6 @@
 package fi.jommi.rivi
 
+import android.animation.ValueAnimator
 import android.app.Instrumentation
 import android.content.Context
 import android.content.res.Configuration
@@ -109,7 +110,7 @@ internal object BalancedCardAndroidChecks {
                 } finally { imageArt.recycle() }
             }
         }
-        test("Balanced focus is a static white outline and preserves OK and long OK semantics") {
+        test("Guide focus is immediate without artwork and preserves OK and long OK semantics") {
             main(instrumentation) {
                 for(mode in modes)for(quiet in listOf(false,true)) {
                     val card=fixture(context,mode).apply { quietMotion=quiet }
@@ -134,6 +135,55 @@ internal object BalancedCardAndroidChecks {
                         card.onKeyUp(KeyEvent.KEYCODE_DPAD_CENTER,key(KeyEvent.ACTION_UP,KeyEvent.FLAG_TRACKING))
                         check(clicks==1 && longClicks==1) { "$mode long OK also launched on release" }
                     } finally { before.recycle(); after.recycle() }
+                }
+            }
+        }
+        test("Guide depth is confined to landscape artwork and keeps the frame and copy fixed") {
+            main(instrumentation) {
+                val wide=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+                val portrait=Bitmap.createBitmap(120,240,Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GRAY) }
+                try {
+                    for(mode in modes)for(quiet in listOf(false,true))for(image in listOf(wide,portrait)) {
+                        val card=fixture(context,mode).apply { art=image; quietMotion=quiet }
+                        check(card.requestFocus())
+                        field("focusAmount").setFloat(card,0f)
+                        raster(card).recycle()
+                        val initial=bounds(card,"imageDestination")
+                        val frame=bounds(card,"balancedArtBounds")
+                        val title=bounds(card,"balancedTitleBounds")
+                        field("focusAmount").setFloat(card,1f)
+                        val result=raster(card)
+                        try {
+                            val final=bounds(card,"imageDestination")
+                            val moves=!quiet && ValueAnimator.areAnimatorsEnabled() && (image===wide || mode==PrettTvCard.Mode.POSTER)
+                            val expected=if(moves)1.028f else 1f
+                            check(near(final.width()/initial.width(),expected) && near(final.height()/initial.height(),expected))
+                            check(frame==bounds(card,"balancedArtBounds") && title==bounds(card,"balancedTitleBounds"))
+                            check(result.getPixel(3,card.height/2)==Color.WHITE)
+                            check(result.getPixel(5,card.height/2)==Color.BLACK) { "Missing black keyline on $mode" }
+                        } finally { result.recycle(); card.art=null }
+                    }
+                } finally { wide.recycle(); portrait.recycle() }
+            }
+        }
+        test("Guide cues reflect the actual OK action and clear on rebind") {
+            main(instrumentation) {
+                for(font in listOf(1f,1.3f))for(mode in listOf(PrettTvCard.Mode.CONTINUATION,PrettTvCard.Mode.POSTER)) {
+                    val card=fixture(context,mode,font).apply { sourceLabel="HBO Max" }
+                    raster(card).recycle()
+                    check(bounds(card,"actionBounds").isEmpty)
+                    check(card.requestFocus())
+                    for(action in listOf("Resume","Open HBO Max","")) {
+                        card.action=action
+                        raster(card).recycle()
+                        val cue=bounds(card,"actionBounds")
+                        check(cue.isEmpty==action.isEmpty()) { "$mode stale or missing cue for $action" }
+                        if(!cue.isEmpty) {
+                            check(!RectF.intersects(cue,bounds(card,"balancedTitleBounds")))
+                            if(mode==PrettTvCard.Mode.CONTINUATION)check(bounds(card,"balancedArtBounds").contains(cue))
+                            else check(cue.right<=bounds(card,"balancedArtBounds").left)
+                        }
+                    }
                 }
             }
         }

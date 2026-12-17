@@ -1,22 +1,36 @@
 # prettTV
 
-**A quieter home for Android TV.** Your apps, recent viewing and something new to watch, in three native layouts built for a remote.
+**A quieter home for Android TV.** Your apps, recent viewing and something new to watch, in four native layouts built for a remote.
 
-[**Download**](https://github.com/draco1738/prettTV/releases/latest) · [Install](#install-pretttv) · [Layouts](#three-layouts-one-home) · [User guide](docs/usage.md) · [Documentation](docs/README.md)
+[**Download**](https://github.com/draco1738/prettTV/releases/latest) · [Install](#install-pretttv) · [Layouts](#four-layouts-one-home) · [User guide](docs/usage.md) · [Documentation](docs/README.md)
 
 [![Release](https://img.shields.io/github/v/release/draco1738/prettTV?style=flat&color=adc1b6)](https://github.com/draco1738/prettTV/releases/latest) [![Build](https://github.com/draco1738/prettTV/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/draco1738/prettTV/actions/workflows/build.yml) [![License: MIT](https://img.shields.io/badge/code-MIT-adc1b6)](LICENSE)
 
-### 0.7.0 candidate · Home and recovery
+### 0.9.0 candidate · After Hours
 
-This branch builds on the OLED Programme Guide. The [published release](https://github.com/draco1738/prettTV/releases/latest) and the screenshots below are older. The candidate still needs TV testing.
+**After Hours** opens on your latest eligible show or movie. Move up or down through five recent titles and the large picture changes with your selection. Press OK to resume or open the service. Your apps and the rest of your rows stay underneath.
 
-- **Return to your shelf.** Home reuses the selected row and keeps a small set of visible images in memory while you watch. Visible artwork takes priority over nearby cards.
-- **Pick up the right episode.** Continue watching checks playback evidence before moving a title. Shared accounts can still report someone else's progress.
-- **Check the actual output.** Audio devices distinguishes connected hardware from the active media route. Speaker, Bluetooth and ARC changes require a matching readback.
-- **Recover TV Bro.** Hold OK on TV Bro or a supported browser shortcut, then open **App first aid**. Try **Restore cursor** before **Restart browser**. Both ask before interrupting the page.
-- **Check local performance.** Open **Settings → Support → Home diagnostics** for timing and crash information without an on-screen overlay.
+**Director’s Desk** puts three shortcuts under the picture. Hold OK on one to replace, move or widen it. To give the picture more room, choose **Settings → Home & apps → Director’s Desk → Expand After Hours**.
 
-[Controls and limits](docs/usage.md#home-diagnostics-and-browser-recovery) · [Candidate checks](docs/validation.md#070-candidate) · [Package verification](docs/development.md#verify-a-release-bundle)
+Prefer the previous Home? Choose **Settings → Home & apps → Layout → C · Balanced**. The update selects After Hours once for the owner. Your next choice stays selected. [Remote guide](docs/usage.md#after-hours-and-directors-desk)
+
+### Personal Home
+
+Sharing streaming accounts? **Personal Home** can keep Continue watching focused on what you played on this TV. Hold OK on a title, open **More options → Whose title is this?** and choose **Mine** or **Not mine**. Turn on **Guest mode** when someone borrows the remote.
+
+| From the couch | What happens |
+| --- | --- |
+| Hold OK on **Home** | Switch between up to six recent apps. Two quick Home presses also work when the TV delivers both. |
+| Type in **Search** | Apps appear first. Local playback, Watchlist and loaded catalogs join the results as the index finishes. |
+| Choose **Play / open** | Use a matching episode link when available. Choose a service manually to override the default for that title. |
+| Hold OK on an **Audio preset** | Remember the verified output for Headphones, Movies or Gaming. |
+| Open **Settings → Support** | Review storage, recover a browser, check diagnostics or restart in Safe Home. |
+
+The OLED Programme Guide keeps its black tiles, single app row and compact controls. Focus gently moves the artwork within its frame. **Quiet** keeps it still. The optional moving clock has a preview and leaves the current screensaver selected.
+
+**Development build.** The [published release](https://github.com/draco1738/prettTV/releases/latest) and screenshots below are older. Physical TV validation is pending.
+
+[Controls and limits](docs/usage.md#personal-home) · [Candidate checks](docs/validation.md#090-candidate) · [Performance tests](bench/macrobenchmark/README.md) · [Update channels](tools/update-channels.md)
 
 ![prettTV 0.6.3 in C Balanced: enlarged Discover portraits beside the resume feature, one app row and compact Continue watching cards.](docs/screenshots/C-balanced-0.6.3.png)
 
@@ -71,7 +85,7 @@ The optional [Remote buttons helper](docs/usage.md#remote-buttons) retains globa
 
 **New in 0.4.4:** optional **Home compatibility** keeps prettTV visible on TVs that give Google Home priority, while Google's package remains available for Gemini voice results. It observes stock Home window names only; it cannot filter keys or read screen content. Voice results and settings remain open, and the double-confirmed stock restore pauses the redirect. Enable it through **Settings → Support → Home compatibility settings** only when needed. [Voice setup and limits →](docs/browser-and-voice.md#preserve-pretttv-as-home)
 
-## Three layouts, one Home
+## Four layouts, one Home
 
 **New in 0.4.5:** the Bluetooth on/off quick switch sits at the far right of the top bar, after weather and time. Its OK/hold-OK actions are unchanged.
 
@@ -83,7 +97,8 @@ Switch through **prettTV Settings → Home & apps → Layout**. Apps, saved titl
 | :--- | :--- |
 | **A · Cinema** | A wide feature, followed by apps and content rows. |
 | **B · Quiet** | Apps first, followed by content rows. |
-| **C · Balanced** | A large resume feature beside three portrait picks, one app row and compact continuation cards. **Default.** |
+| **C · Balanced** | A large resume feature beside three portrait picks, one app row and compact continuation cards. |
+| **After Hours** | A title list beside the selected picture and three editable shortcuts. **Default in 0.9.0.** |
 
 <details>
 <summary><strong>A · Cinema</strong></summary>
@@ -145,7 +160,7 @@ The installers keep other launchers in place and leave Home selection and option
 
 [Installation and connection help](docs/installation.md) · [RBTV provenance and limits](docs/companion-apps.md)
 
-**Optional website apps:** [Globe TV](launcher/globetv/README.md) and [7Movies](launcher/webshortcut/README.md) add separate dark tiles that open their websites in TV Bro. They use your existing browser sessions and filtering, and are installed separately from prettTV.
+**Optional website apps:** [Globe TV](launcher/globetv/README.md) and [WMovies](launcher/webshortcut/README.md) add separate dark tiles that open their websites in TV Bro. They use your existing browser sessions and filtering, and are installed separately from prettTV.
 
 ### Already using prettTV?
 

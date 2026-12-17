@@ -2,7 +2,10 @@ package fi.jommi.rivi
 
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import java.security.MessageDigest
 import java.util.WeakHashMap
 
@@ -26,6 +29,79 @@ internal class ArtworkDiskCache(private val dir: File) {
                 append(digits[b.toInt() and 15])
             }
         })
+    }
+
+    /** Immutable review of just this launcher's published thumbnails. Never walk other caches. */
+    class Cleanup private constructor(private val dir: File, private val items: List<Item>) {
+        private data class Item(
+            val name: String, val bytes: Long, val modified: FileTime, val key: Any?, val fallback: List<Byte>?,
+        )
+
+        val bytes = items.sumOf { it.bytes }
+        val count get() = items.size
+
+        companion object {
+            private fun inspect(file: File): Item? {
+                if (!digestName.matches(file.name)) return null
+                val path = file.toPath()
+                val attrs = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                if (!attrs.isRegularFile || attrs.size() !in 1..IMAGE_LIMIT.toLong()) return null
+                // Some filesystems don't expose stable file IDs. Compare contents there.
+                val fallback = if (attrs.fileKey() != null) null else {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    Files.newInputStream(path, NOFOLLOW_LINKS).use { input ->
+                        val buffer = ByteArray(8192)
+                        var remaining = attrs.size()
+                        while (remaining > 0) {
+                            val n = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                            if (n <= 0) return null
+                            digest.update(buffer, 0, n)
+                            remaining -= n
+                        }
+                        if (input.read() != -1) return null
+                    }
+                    digest.digest().toList()
+                }
+                return Item(file.name, attrs.size(), attrs.lastModifiedTime(), attrs.fileKey(), fallback)
+            }
+
+            fun review(cacheDir: File): Cleanup? = try {
+                val dir = File(cacheDir.canonicalFile, "art")
+                when {
+                    Files.notExists(dir.toPath(), NOFOLLOW_LINKS) -> Cleanup(dir, emptyList())
+                    !Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS) || dir.canonicalFile != dir -> null
+                    else -> {
+                        val items = mutableListOf<Item>()
+                        Files.newDirectoryStream(dir.toPath()).use { entries ->
+                            for (entry in entries) {
+                                if (Thread.currentThread().isInterrupted) return null
+                                inspect(entry.toFile())?.let { items += it }
+                            }
+                        }
+                        Cleanup(dir, items)
+                    }
+                }
+            } catch (_: Exception) { null }
+        }
+
+        /** Only after confirmation. Skip new or replaced files, temporary writes and links. */
+        fun clearConfirmed(): Int {
+            var removed = 0
+            for (item in items) {
+                if (Thread.currentThread().isInterrupted) break
+                try {
+                    synchronized(sizes) {
+                        if (!Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS) || dir.canonicalFile != dir) return removed
+                        val current = File(dir, item.name)
+                        if (inspect(current) == item && Files.deleteIfExists(current.toPath())) {
+                            sizes.remove(dir)
+                            removed++
+                        }
+                    }
+                } catch (_: Exception) { /* Missing or unreadable files stay out of the success count. */ }
+            }
+            return removed
+        }
     }
 
     fun read(url: String): ByteArray? = try {

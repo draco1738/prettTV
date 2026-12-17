@@ -26,6 +26,7 @@ class UpdateActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var notes: TextView
     private lateinit var check: Button
+    private lateinit var channel: Button
     private lateinit var download: Button
     private lateinit var install: Button
     private lateinit var cancel: Button
@@ -45,10 +46,11 @@ class UpdateActivity : Activity() {
         page.addView(status)
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         check = action("Check now") { AppUpdater.check(this) }
+        channel = action("") { chooseChannel() }
         download = action("Download") { AppUpdater.download(this) }
         install = action("Install") { requestInstall() }
         cancel = action("Cancel download") { AppUpdater.cancel() }
-        listOf(check, download, install, cancel).forEach { controls.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(52)).apply { marginEnd = dp(12) }) }
+        listOf(check, download, install, cancel, channel).forEach { controls.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(52)).apply { marginEnd = dp(12) }) }
         page.addView(controls)
         page.addView(label("What’s new", 24f).apply { setPadding(0, dp(25), 0, dp(8)) })
         notes = label("Check for updates to see the latest release notes.", 18f, true)
@@ -83,15 +85,39 @@ class UpdateActivity : Activity() {
         status.text = if (state.phase == AppUpdater.Phase.DOWNLOADING && state.progress >= 0) getString(R.string.update_download_progress, state.message, state.progress) else state.message
         val busy = state.phase in setOf(AppUpdater.Phase.CHECKING, AppUpdater.Phase.DOWNLOADING, AppUpdater.Phase.INSTALLING)
         check.isEnabled = !busy
+        channel.isEnabled = AppUpdater.canChangeChannel()
+        channel.text = getString(R.string.update_channel_button, AppUpdater.channel.label)
         download.visibility = if (state.release != null && state.phase in setOf(AppUpdater.Phase.AVAILABLE, AppUpdater.Phase.FAILED)) View.VISIBLE else View.GONE
         install.visibility = if (state.phase == AppUpdater.Phase.READY) View.VISIBLE else View.GONE
         cancel.visibility = if (state.phase == AppUpdater.Phase.CHECKING || state.phase == AppUpdater.Phase.DOWNLOADING) View.VISIBLE else View.GONE
         cancel.text = if (state.phase == AppUpdater.Phase.CHECKING) "Cancel check" else "Cancel download"
-        notes.text = state.release?.let { release -> "Version ${release.versionName}\n\n${plainNotes(release.notes)}" } ?: "No update release notes are available."
+        notes.text = state.release?.let { release -> "${AppUpdater.channel.label} ${release.versionName} · build ${release.versionCode}\n\n${plainNotes(release.notes)}" } ?: "No update release notes are available."
         val focused = currentFocus
         if (focused == null || focused.visibility != View.VISIBLE || !focused.isEnabled) {
             when { cancel.visibility == View.VISIBLE -> cancel; install.visibility == View.VISIBLE -> install; else -> check }.requestFocus()
         }
+    }
+
+    private fun chooseChannel() {
+        val choices = UpdateChannel.entries
+        dialog = AlertDialog.Builder(this).setTitle(R.string.update_channel_title)
+            .setSingleChoiceItems(choices.map { it.label }.toTypedArray(), AppUpdater.channel.ordinal) { picker, index ->
+                picker.dismiss()
+                val selected = choices.getOrNull(index) ?: return@setSingleChoiceItems
+                if (selected == AppUpdater.channel) return@setSingleChoiceItems
+                if (selected.isPreview) confirmPreview(selected) else AppUpdater.selectChannel(this, selected)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .create().also { it.show(); AppReadability.styleDialog(it) }
+    }
+
+    private fun confirmPreview(selected: UpdateChannel) {
+        val warning = if (selected == UpdateChannel.BETA) R.string.update_channel_beta else R.string.update_channel_experimental
+        dialog = AlertDialog.Builder(this).setTitle(getString(R.string.update_channel_preview, selected.label))
+            .setMessage(getString(R.string.update_channel_warning, getString(warning)))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.update_channel_switch) { _, _ -> AppUpdater.selectChannel(this, selected) }
+            .create().also { it.show(); AppReadability.styleDialog(it); it.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus() }
     }
 
     private fun requestInstall() {
