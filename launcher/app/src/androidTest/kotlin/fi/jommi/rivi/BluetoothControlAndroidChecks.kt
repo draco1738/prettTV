@@ -16,6 +16,36 @@ internal object BluetoothControlAndroidChecks {
     fun run(instrumentation:Instrumentation,test:(String,()->Unit)->Unit) {
         val context=instrumentation.targetContext
         check(context.packageName=="dev.zane.pretttv.stability")
+        test("Audio presets remember verified routes, keep Bluetooth power separate and tolerate device loss") {
+            main(instrumentation) {
+                val mapping=mutableMapOf<AudioPreset,String>()
+                val applied=mutableListOf<TvAudioOutput>()
+                var paused=false
+                val presets=AudioOutputPresets(mapping::get,{ key,output -> mapping[key]=output.name;true },{ paused })
+                val all=TvAudioOutput.entries.toSet()
+                fun panel()=BluetoothControlView(context,{ error("Preset changed Bluetooth power") },{},{},
+                    changeOutput={ applied.add(it) },presets=presets)
+                fun report(target:TvAudioOutput,available:Set<TvAudioOutput>)=BluetoothControlSession.State(
+                    enabled=true,message="Bluetooth is on",
+                    audio=AudioOutputReport(target.label,false,AudioOutputInventory(available,available)))
+                val first=panel()
+                first.bind(report(TvAudioOutput.SPEAKERS,all))
+                val movies=first.findViewWithTag<Button>("audio-preset-movies")
+                check(movies.performLongClick() && applied.isEmpty())
+                check(mapping==mapOf(AudioPreset.MOVIES to TvAudioOutput.SPEAKERS.name))
+                val second=panel()
+                second.bind(report(TvAudioOutput.HDMI_ARC,all))
+                val recalled=second.findViewWithTag<Button>("audio-preset-movies")
+                check(recalled.text.contains("TV speakers"))
+                check(recalled.performClick() && applied==listOf(TvAudioOutput.SPEAKERS))
+                second.bind(report(TvAudioOutput.HDMI_ARC,all-TvAudioOutput.SPEAKERS))
+                recalled.performClick()
+                check(applied.size==1)
+                paused=true
+                recalled.performLongClick()
+                check(mapping[AudioPreset.MOVIES]==TvAudioOutput.SPEAKERS.name)
+            }
+        }
         test("Audio panel separates selected output from focus and never changes radio through an output row") {
             for(fontScale in listOf(1f,1.3f)) {
                 val activity=instrumentation.startActivitySync(Intent(context,CardFocusTestActivity::class.java)
@@ -218,6 +248,7 @@ internal object BluetoothControlAndroidChecks {
                     val close=panel.findViewWithTag<Button>("bluetooth-close")
                     fun checkChain() {
                         val buttons=listOf(toggle)+listOf("speakers","hdmi_arc","bluetooth").map { panel.findViewWithTag<Button>("audio-output-$it") }+
+                            listOf("headphones","movies","gaming").map { panel.findViewWithTag<Button>("audio-preset-$it") }+
                             listOf(manage,messages,close).filter { it.visibility==View.VISIBLE }
                         buttons.forEachIndexed { index,button ->
                             check(button.isFocusableInTouchMode) { "${button.tag} cannot receive focus after touch input" }

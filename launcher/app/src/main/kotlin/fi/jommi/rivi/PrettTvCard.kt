@@ -14,14 +14,15 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
+import kotlin.math.roundToInt
 
 /** Native still-art card. Remote/focus pattern adapted from Rivi by Jommi (MIT). */
-class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,private val cornerRadius:Float=15f):View(context) {
+class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,private val cornerRadius:Float=CardStyle.CARD_RADIUS.toFloat()):View(context) {
     private val regularTypeface=resources.getFont(R.font.barlow_regular)
     private val mediumTypeface=resources.getFont(R.font.barlow_semibold)
     enum class Mode { HERO, SHOW, COMPACT, APP, LIBRARY, SPORT, SPLIT_HERO, POSTER, CONTINUATION }
     private val balancedMode get()=mode==Mode.SPLIT_HERO || mode==Mode.POSTER || mode==Mode.CONTINUATION
-    /** Previewable alternative: one compositor scale, without repainting moving artwork. */
+    /** Quiet keeps Guide pictures static and uses only compositor scale for app tiles. */
     var quietMotion=context.getSharedPreferences("pretttv",Context.MODE_PRIVATE).getBoolean("quietMotion",false)
     val isLibraryCard get()=mode==Mode.LIBRARY
     val isContinuationCard get()=mode==Mode.CONTINUATION
@@ -33,6 +34,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
     var action=""
     var progress=0f
     var stremio=false
+    var previewHidden=false
     var logoBounds:Rect?=null
     private var appShader:BitmapShader?=null
     private val appMatrix=Matrix()
@@ -51,6 +53,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
     private val text=TextPaint(Paint.ANTI_ALIAS_FLAG)
     private class TextLineCache {
         var value=""; var size=0f; var width=0f; var bold=false; var rendered=""
+        var fitTitle=false; var fittedSize=0f
     }
     private val textLines=Array(16) { TextLineCache() }
     private var textLineIndex=0
@@ -62,11 +65,16 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
     private val compactShape=Path()
     private val actionPlay=Path()
     private val rect=RectF()
+    private val outlineBounds=RectF()
     private val imageDestination=RectF()
     private val actionBounds=RectF()
     private val feedbackBounds=RectF()
     private val metrics=Paint.FontMetrics()
-    // Separate, cached text layout: the existing single-line modes retain their exact rendering.
+    // Cache both the text layout and composed metadata across focus animation frames.
+    private var metadataSource:String?=null
+    private var metadataDetail=""
+    private var metadataSecondary=""
+    private var metadataText=""
     private val guideTypeface by lazy(LazyThreadSafetyMode.NONE) { resources.getFont(R.font.oswald) }
     private val titleTypeface get() = if(mode==Mode.CONTINUATION) guideTypeface else mediumTypeface
     private val balancedTitlePaint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface=mediumTypeface }
@@ -113,35 +121,32 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             imageDestination.set(s(3f),s(6f),w*.52f,h-s(6f))
             compactShape.addRoundRect(imageDestination,s(10f),s(10f),Path.Direction.CW)
         }
+        if(balancedMode)return // Programme Guide uses separate black text regions, never scrims.
         shade=if(mode==Mode.SHOW)LinearGradient(0f,0f,0f,h.toFloat(),
             intArrayOf(0x00000000,0x00000000,0xE6000000.toInt(),0xF2000000.toInt()),
             floatArrayOf(0f,.32f,.58f,1f),Shader.TileMode.CLAMP)
         else LinearGradient(0f,h*.35f,0f,h.toFloat(),intArrayOf(0x00000000,0xD6000000.toInt()),null,Shader.TileMode.CLAMP)
         leftShade=LinearGradient(0f,0f,w*.85f,0f,intArrayOf(0xB3000000.toInt(),0x0D000000),null,Shader.TileMode.CLAMP)
-        if(mode==Mode.SPLIT_HERO && w>0 && h>0) {
-            leftShade=LinearGradient(0f,0f,w.toFloat(),0f,
-                intArrayOf(Color.BLACK,0xF0000000.toInt(),0x99000000.toInt(),Color.TRANSPARENT),
-                floatArrayOf(0f,.22f,.44f,.73f),Shader.TileMode.CLAMP)
-            shade=LinearGradient(0f,0f,0f,h.toFloat(),
-                intArrayOf(Color.TRANSPARENT,0x4D000000,0xF5000000.toInt()),
-                floatArrayOf(.32f,.62f,1f),Shader.TileMode.CLAMP)
-        }
         // Cache an elliptical pool of light; focus changes only its opacity.
-        if(!balancedMode && w>0 && h>0)spotlightPaint.shader=RadialGradient(0f,0f,1f,
+        if(mode!=Mode.APP && mode!=Mode.LIBRARY && w>0 && h>0)spotlightPaint.shader=RadialGradient(0f,0f,1f,
             intArrayOf(0x2EF4F4F4,0x0FF4F4F4,0x00F4F4F4),floatArrayOf(0f,.34f,.74f),Shader.TileMode.CLAMP).apply {
             setLocalMatrix(Matrix().apply { setScale(w*.94f,h*1.4f); postTranslate(w*.23f,0f) })
         }
     }
-    private fun line(c:Canvas,value:String,x:Float,y:Float,size:Float,max:Float,color:Int=ivory,bold:Boolean=false,alpha:Float=1f) {
+    private fun line(c:Canvas,value:String,x:Float,y:Float,size:Float,max:Float,color:Int=ivory,bold:Boolean=false,alpha:Float=1f,fitTitle:Boolean=false) {
         if(value.isEmpty() || alpha<=0f)return
         text.color=color; text.alpha=(Color.alpha(color)*alpha).toInt(); text.textSize=s(size)*resources.configuration.fontScale
         text.typeface=if(bold)titleTypeface else regularTypeface
         val bounded=max.coerceAtLeast(1f)
         val cached=textLines[textLineIndex++ % textLines.size]
-        if(cached.value!=value || cached.size!=text.textSize || cached.width!=bounded || cached.bold!=bold) {
+        if(cached.value!=value || cached.size!=text.textSize || cached.width!=bounded || cached.bold!=bold || cached.fitTitle!=fitTitle) {
             cached.value=value; cached.size=text.textSize; cached.width=bounded; cached.bold=bold
+            cached.fitTitle=fitTitle
+            if(fitTitle)text.textSize*=CardStyle.titleScale(text.measureText(value),bounded,false,resources.configuration.fontScale)
+            cached.fittedSize=text.textSize
             cached.rendered=TextUtils.ellipsize(value,text,bounded,TextUtils.TruncateAt.END).toString()
         }
+        text.textSize=cached.fittedSize
         c.drawText(cached.rendered,x,y,text)
     }
     private fun paragraph(c:Canvas,value:String,x:Float,y:Float,width:Float) {
@@ -170,13 +175,13 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             paint.color=0xFF8657D7.toInt(); c.drawCircle(x+s(12f),y-s(11f),s(12f),paint)
             line(c,"S",x+s(7f),y-s(5f),17f,s(20f),ivory,true)
         }
-        line(c,title,x+offset,y,size,max-offset,bold=true)
+        line(c,title,x+offset,y,size,max-offset,bold=true,fitTitle=true)
     }
     override fun onDraw(c:Canvas) {
         textLineIndex=0
         if(balancedMode) { drawBalanced(c); return }
         val w=width.toFloat(); val h=height.toFloat(); val inset=s(if(mode==Mode.HERO)38f else 22f)
-        val compact=mode==Mode.COMPACT; val image=art
+        val compact=mode==Mode.COMPACT; val image=if (previewHidden) null else art
         c.save(); c.clipPath(shape)
         if(!compact)c.drawColor(when(mode) { Mode.APP->appGround; Mode.LIBRARY->PrettTvColors.SURFACE; else->PrettTvColors.SURFACE })
         val artW=if(compact)w*.52f else w
@@ -214,6 +219,11 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
                 c.drawBitmap(image,null,imageDestination,imagePaint)
             }
             c.restore()
+        }
+        if (previewHidden) {
+            val cx = if (mode==Mode.HERO) w*.76f else artW*.5f
+            val cy = if (mode==Mode.SHOW) h*.25f else h*.45f
+            drawHiddenPreview(c, cx, cy, minOf(artW*.18f, artH*.23f, s(82f)))
         }
         if(!quietMotion && focusAmount>0f && mode!=Mode.APP && mode!=Mode.LIBRARY) {
             // App tiles keep a true-black face; their outline carries remote focus.
@@ -298,10 +308,51 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         }
         drawFeedback(c,w,h)
         c.restore()
+        if(!compact || isFocused)drawFrame(c)
+    }
+    /** No image request, blur buffer or guess at a series poster. Draw the privacy mark in place. */
+    private val hiddenMark by lazy(LazyThreadSafetyMode.NONE) {
+        Path().apply {
+            moveTo(-11f,0f)
+            cubicTo(-6f,-9f,6f,-9f,11f,0f)
+            cubicTo(6f,9f,-6f,9f,-11f,0f)
+            close()
+            addCircle(0f,0f,3f,Path.Direction.CW)
+        }
+    }
+    private fun drawHiddenPreview(c: Canvas, x: Float, y: Float, size: Float) {
+        c.save()
+        c.translate(x,y)
+        c.scale(size/24f,size/24f)
         paint.style=Paint.Style.STROKE
-        paint.color=if(isFocused && mode!=Mode.HERO)ivory else PrettTvColors.EDGE
-        paint.strokeWidth=s(if(isFocused && mode!=Mode.HERO)2.4f else 1f)
-        if(!compact || isFocused)c.drawRoundRect(rect,s(cornerRadius),s(cornerRadius),paint)
+        paint.color=PrettTvColors.SECONDARY
+        paint.strokeWidth=1.4f
+        c.drawPath(hiddenMark,paint)
+        paint.strokeWidth=4f
+        paint.color=Color.BLACK
+        c.drawLine(-9f,-9f,9f,9f,paint)
+        paint.strokeWidth=1.6f
+        paint.color=PrettTvColors.SECONDARY
+        c.drawLine(-9f,-9f,9f,9f,paint)
+        paint.style=Paint.Style.FILL
+        c.restore()
+    }
+    private fun drawFrame(c:Canvas) {
+        val stroke=CardStyle.outlineWidth(unit,isFocused)
+        // Snap both edges of the outline to physical pixels, even at 720p.
+        val inset=(rect.left-stroke/2).roundToInt().coerceAtLeast(0)+stroke/2
+        outlineBounds.set(inset,inset,width-inset,height-inset)
+        val radius=s(cornerRadius)
+        paint.style=Paint.Style.STROKE
+        if(isFocused) {
+            // The dark keyline keeps the white ring distinct on snow and bright title art.
+            paint.color=Color.BLACK
+            paint.strokeWidth=stroke+2*CardStyle.outlineWidth(unit,false)
+            c.drawRoundRect(outlineBounds,radius,radius,paint)
+        }
+        paint.color=if(isFocused)PrettTvColors.FOCUS else PrettTvColors.EDGE
+        paint.strokeWidth=stroke
+        c.drawRoundRect(outlineBounds,radius,radius,paint)
         paint.style=Paint.Style.FILL
     }
     private fun drawFeedback(c:Canvas,w:Float,h:Float) {
@@ -317,7 +368,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             line(c,"End",feedbackBounds.left+s(10f),feedbackBounds.bottom-s(8f),18f,badgeW-s(20f),ivory,true)
         }
     }
-    /** C uses still provider art, black gutters and outlines; it never runs focus artwork motion. */
+    /** Programme Guide holds its type, gutters and focus outline still as the picture settles. */
     private fun drawBalanced(c:Canvas) {
         val w=width.toFloat(); val h=height.toFloat()
         balancedTitleBounds.setEmpty(); balancedMetadataBounds.setEmpty(); balancedProgressBounds.setEmpty(); actionBounds.setEmpty()
@@ -329,8 +380,13 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         }
         c.save()
         c.clipRect(balancedArtBounds)
-        art?.takeUnless { it.isRecycled }?.let { image ->
-            val ratio=BalancedHomeLayout.artworkScale(image.width,image.height,balancedArtBounds.width(),balancedArtBounds.height(),mode==Mode.POSTER)
+        if (previewHidden) {
+            drawHiddenPreview(c, balancedArtBounds.centerX(), balancedArtBounds.centerY(),
+                minOf(balancedArtBounds.width()*.29f, balancedArtBounds.height()*.32f, s(88f)))
+        } else art?.takeUnless { it.isRecycled }?.let { image ->
+            val covers=mode==Mode.POSTER || image.width.toFloat()/image.height>=1.3f
+            val depth=CardStyle.artworkDepth(focusAmount,!quietMotion && ValueAnimator.areAnimatorsEnabled(),covers)
+            val ratio=BalancedHomeLayout.artworkScale(image.width,image.height,balancedArtBounds.width(),balancedArtBounds.height(),mode==Mode.POSTER)*depth
             val dw=image.width*ratio; val dh=image.height*ratio
             val x=balancedArtBounds.left+(balancedArtBounds.width()-dw)*(if(mode==Mode.SPLIT_HERO).64f else .5f)
             val y=balancedArtBounds.top+(balancedArtBounds.height()-dh)*(if(mode==Mode.SPLIT_HERO).46f else .5f)
@@ -343,14 +399,24 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             Mode.POSTER -> {
                 val inset=s(14f)
                 val textWidth=(balancedArtBounds.left-2*inset).coerceAtLeast(1f)
-                val hasProvider=isFocused && sourceLabel.isNotBlank()
+                val hasProvider=isFocused && (sourceLabel.isNotBlank() || action.isNotBlank())
                 balancedTitlePaint.typeface=guideTypeface
                 val providerHeight=if(hasProvider) prepareBalancedText(23f)+s(6f) else 0f
                 val titleSpace=(h-2*inset-providerHeight).coerceAtLeast(1f)
                 drawWrappedTitle(c,inset,inset,textWidth,43f,titleSpace,centered=true)
                 if(hasProvider) {
                     prepareBalancedText(23f)
-                    line(c,sourceLabel,inset,balancedTitleBounds.bottom+s(6f)-metrics.ascent,23f,textWidth,muted)
+                    val baseline=balancedTitleBounds.bottom+s(6f)-metrics.ascent
+                    val label=if(isEnabled && isClickable)CardStyle.shortAction(action) else ""
+                    val labelW=text.measureText(label)
+                    val gap=if(sourceLabel.isBlank())0f else s(14f)
+                    val fits=label.isNotBlank() && labelW+gap+minOf(text.measureText(sourceLabel),s(100f))<=textWidth
+                    if(fits) {
+                        actionBounds.set(inset,baseline+metrics.ascent,inset+labelW,baseline+metrics.descent)
+                        line(c,label,inset,baseline,23f,labelW+s(1f))
+                    }
+                    val advance=if(fits)labelW+gap else 0f
+                    line(c,sourceLabel,inset+advance,baseline,23f,textWidth-advance,muted)
                 }
             }
             Mode.CONTINUATION -> drawContinuation(c,w,h)
@@ -365,14 +431,11 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         }
         drawFeedback(c,w,h)
         c.restore()
-        paint.style=Paint.Style.STROKE
-        if(isFocused) {
-            paint.color=ivory
-            paint.strokeWidth=s(2.4f)
-            c.drawRoundRect(rect,s(cornerRadius),s(cornerRadius),paint)
-        } else {
+        if(isFocused)drawFrame(c)
+        else {
+            paint.style=Paint.Style.STROKE
             paint.color=PrettTvColors.EDGE
-            paint.strokeWidth=s(1f)
+            paint.strokeWidth=CardStyle.outlineWidth(unit,false)
             when(mode) {
                 Mode.POSTER -> c.drawLine(rect.left,rect.bottom,rect.right,rect.bottom,paint)
                 Mode.CONTINUATION -> c.drawLine(rect.right,rect.top+s(8f),rect.right,rect.bottom-s(8f),paint)
@@ -380,6 +443,15 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             }
         }
         paint.style=Paint.Style.FILL
+    }
+    private fun guideMetadata():String {
+        if(metadataSource!=sourceLabel || metadataDetail!=detail || metadataSecondary!=secondaryDetail) {
+            metadataSource=sourceLabel; metadataDetail=detail; metadataSecondary=secondaryDetail
+            val fields=if(mode==Mode.CONTINUATION)listOf(detail.ifBlank { sourceLabel },secondaryDetail)
+                else listOf(sourceLabel,detail,secondaryDetail)
+            metadataText=fields.filter(String::isNotBlank).distinct().joinToString(" · ")
+        }
+        return metadataText
     }
     private fun prepareBalancedText(size:Float,bold:Boolean=false):Float {
         text.textSize=s(size)*resources.configuration.fontScale
@@ -398,12 +470,8 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         balancedTitlePaint.typeface=guideTypeface
         drawWrappedTitle(c,inset,footer+s(4f),w-2*inset,68f,
             (rowTop-footer-s(8f)).coerceAtLeast(1f),false)
-        val metadata=listOf(sourceLabel,detail,secondaryDetail).filter(String::isNotBlank).distinct().joinToString(" · ")
-        val label=when {
-            action=="Resume" -> "Resume"
-            action.startsWith("Open ") -> "Open"
-            else -> action
-        }
+        val metadata=guideMetadata()
+        val label=CardStyle.shortAction(action)
         prepareBalancedText(24f)
         val labelWidth=text.measureText(label)
         val actionRight=w-margin
@@ -423,15 +491,16 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         } else actionBounds.setEmpty()
     }
     private fun drawContinuation(c:Canvas,w:Float,h:Float) {
+        if(isFocused && isEnabled && isClickable)drawContinuationAction(c)
         val x=balancedArtBounds.right+s(24f); val space=(w-x-s(22f)).coerceAtLeast(1f)
-        val metadata=listOf(detail.ifBlank { sourceLabel },secondaryDetail).filter(String::isNotBlank).distinct().joinToString(" · ")
+        val metadata=guideMetadata()
         val titleH=prepareBalancedText(29f,true)
         val metadataH=if(metadata.isNotBlank())prepareBalancedText(22f) else 0f
         val blockH=titleH+(if(metadataH>0f)s(10f)+metadataH else 0f)+(if(validProgress())s(16f) else 0f)
         val top=(h-blockH)/2
         prepareBalancedText(29f,true)
         balancedTitleBounds.set(x,top,x+space,top+titleH)
-        line(c,title,x,top-metrics.ascent,29f,space,ivory,true)
+        line(c,title,x,top-metrics.ascent,29f,space,ivory,true,fitTitle=true)
         if(metadataH>0f) {
             prepareBalancedText(22f)
             balancedMetadataBounds.set(x,balancedTitleBounds.bottom+s(10f),x+space,balancedTitleBounds.bottom+s(10f)+metadataH)
@@ -442,6 +511,22 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             balancedProgressBounds.set(x,trackTop,x+minOf(s(336f),space),trackTop+s(4f))
             drawBalancedProgress(c)
         }
+    }
+    /** A cue for the existing OK action, never another focus target or a promise of direct play. */
+    private fun drawContinuationAction(c:Canvas) {
+        val label=CardStyle.shortAction(action)
+        if(label!="Resume" && label!="Open")return
+        val textHeight=prepareBalancedText(20f)
+        val labelWidth=text.measureText(label)
+        val pad=s(10f)
+        val bottom=balancedArtBounds.bottom-pad
+        val right=pad*3+labelWidth
+        val top=bottom-textHeight-s(6f)
+        if(right>balancedArtBounds.right-pad || top<balancedArtBounds.centerY())return
+        actionBounds.set(pad,top,right,bottom)
+        paint.color=PrettTvColors.SURFACE
+        c.drawRoundRect(actionBounds,s(6f),s(6f),paint)
+        line(c,label,2*pad,actionBounds.centerY()-(metrics.ascent+metrics.descent)/2,20f,labelWidth+s(1f))
     }
     private fun drawBalancedProgress(c:Canvas) {
         paint.color=PrettTvColors.EDGE; c.drawRect(balancedProgressBounds,paint)
@@ -456,6 +541,12 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             balancedTitleValue=title; balancedTitleWidth=boundedWidth; balancedTitleSize=requestedSize; balancedTitleMaxHeight=maxHeight
             balancedTitlePaint.textSize=requestedSize; balancedTitlePaint.color=ivory
             val displayTitle=if(mode==Mode.SPLIT_HERO)title.uppercase(java.util.Locale.ROOT) else title
+            // Fit one line vertically first. Otherwise a near-fit title can wrap, then shrink
+            // to half the available height even when its natural single line would fit.
+            val lineHeight=balancedTitlePaint.descent()-balancedTitlePaint.ascent()
+            balancedTitlePaint.textSize*=((maxHeight-1f).coerceAtLeast(1f)/lineHeight).coerceAtMost(1f)
+            balancedTitlePaint.textSize*=CardStyle.titleScale(balancedTitlePaint.measureText(displayTitle),
+                boundedWidth.toFloat(),true,resources.configuration.fontScale)
             fun build()=StaticLayout.Builder.obtain(displayTitle,0,displayTitle.length,balancedTitlePaint,boundedWidth)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
                 .setLineSpacing(0f,if(mode==Mode.SPLIT_HERO)balancedTitlePaint.textSize*.99f/(balancedTitlePaint.descent()-balancedTitlePaint.ascent()) else 1f)
@@ -482,13 +573,15 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         super.onFocusChanged(gain,direction,old); cancelFocusMotion()
         if(!gain)clearFeedback()
         val target=focusScale(gain); val amount=if(gain)1f else 0f
-        if(balancedMode) { scaleX=1f; scaleY=1f; updateFocusAmount(amount) }
-        else if(ValueAnimator.areAnimatorsEnabled() && isAttachedToWindow && windowVisibility==VISIBLE && isShown) {
-            animate().scaleX(target).scaleY(target).setDuration(if(quietMotion)120 else 140).setInterpolator(focusInterpolator).start()
-            if(quietMotion)updateFocusAmount(amount)
+        if(ValueAnimator.areAnimatorsEnabled() && isAttachedToWindow && windowVisibility==VISIBLE && isShown) {
+            if(!balancedMode)animate().scaleX(target).scaleY(target).setDuration(if(quietMotion)120 else 140).setInterpolator(focusInterpolator).start()
+            val image=art
+            val still=balancedMode && (image==null || image.isRecycled || (mode!=Mode.POSTER && image.width.toFloat()/image.height<1.3f))
+            if(quietMotion || still)updateFocusAmount(amount)
             else if(focusAmount!=amount) {
                 val motion=ValueAnimator.ofFloat(focusAmount,amount).apply {
-                    duration=180; interpolator=focusInterpolator
+                    duration=if(gain)CardStyle.FOCUS_IN_MS else CardStyle.FOCUS_OUT_MS
+                    interpolator=focusInterpolator
                     addUpdateListener { updateFocusAmount(it.animatedValue as Float) }
                     addListener(object:AnimatorListenerAdapter() {
                         override fun onAnimationEnd(animation:Animator) { if(focusMotion===animation)focusMotion=null }
@@ -517,7 +610,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
     }
     override fun onWindowFocusChanged(hasWindowFocus:Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if(!hasWindowFocus)clearFeedback()
+        if(!hasWindowFocus) { clearFeedback(); settleFocus() }
     }
     override fun onDetachedFromWindow() { clearFeedback(); settleFocus(); super.onDetachedFromWindow() }
     private fun validProgress()=progress.isFinite() && progress>0f && progress<=1f

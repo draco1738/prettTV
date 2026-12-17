@@ -1,0 +1,9 @@
+<resources>
+    <string name="home_search_guest_scope">Only apps are searchable in Guest mode.</string>
+    <string name="safe_home_retry_failed">Could not retry Home. Check free storage and try again.</string>
+    <string name="safe_home_title">Safe Home</string>
+    <string name="safe_home_exit">Exit Safe Home</string>
+    <string name="safe_home_loading">Finding installed apps…</string>
+    <string name="cleanup_check_again">Check again</string>
+    <string name="cleanup_usage_cache">%1$s  ·  %2$s</string>
+</resources>

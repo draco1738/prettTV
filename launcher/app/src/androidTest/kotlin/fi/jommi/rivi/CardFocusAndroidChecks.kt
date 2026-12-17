@@ -221,7 +221,7 @@ internal object CardFocusAndroidChecks {
                     }
                 }
             }
-            test("Legacy card artwork moves while Balanced modes keep still art and overlays") {
+            test("Classic moves the picture only and Guide focus crops within a fixed frame") {
                 main(instrumentation) {
                     val art=Bitmap.createBitmap(160,90,Bitmap.Config.ARGB_8888).apply {
                         eraseColor(0xFF0040C0.toInt())
@@ -231,7 +231,7 @@ internal object CardFocusAndroidChecks {
                         for(mode in PrettTvCard.Mode.entries) {
                             val (w,h)=dimensions(mode)
                             val card=PrettTvCard(context,1f,mode,if(mode==PrettTvCard.Mode.APP)36f else 15f).apply {
-                                isFocusableInTouchMode=true
+                                isFocusableInTouchMode=true; quietMotion=false
                                 title="Fixed title"; detail="Fixed details"; summary="Fixed summary"; action="Continue"; progress=.5f
                                 if(mode==PrettTvCard.Mode.APP)logoBounds=Rect(60,20,100,70)
                                 this.art=art; layout(0,0,w,h); check(requestFocus())
@@ -242,8 +242,11 @@ internal object CardFocusAndroidChecks {
                             val after=raster(card)
                             try {
                                 if(isBalanced(mode)) {
-                                    check(before.sameAs(after)) { "$mode added a spotlight, changed text or moved artwork with focusAmount" }
-                                    check(near(card.scaleX,1f) && near(card.scaleY,1f)) { "$mode scaled its artwork on focus" }
+                                    check(near(card.scaleX,1f) && near(card.scaleY,1f)) { "$mode scaled its entire card on focus" }
+                                    if(!ValueAnimator.areAnimatorsEnabled())check(before.sameAs(after)) { "$mode moved with animations disabled" }
+                                    card.quietMotion=true
+                                    val quiet=raster(card)
+                                    try { check(before.sameAs(quiet)) { "$mode moved under Quiet motion" } } finally { quiet.recycle() }
                                 } else {
                                     val scanY=if(mode==PrettTvCard.Mode.SPORT)75 else 30
                                     val shift=redCenter(after,scanY)-redCenter(before,scanY)

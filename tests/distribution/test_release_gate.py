@@ -59,6 +59,24 @@ class ReleaseGateTests(unittest.TestCase):
     def test_expected_payload(self):
         self.verify()
 
+    def test_github_plan_matches_channel_tag_and_android_build(self):
+        for channel, tag in (("stable", "v0.8.0"), ("beta", "v0.8.0-beta.39"),
+                             ("experimental", "v0.8.0-experimental.39")):
+            plan = gate.publication_plan("0.8.0", 39, channel, tag)
+            self.assertEqual(plan["tag"], tag)
+            self.assertEqual(plan["prerelease"], channel != "stable")
+            self.assertEqual(plan["makeLatest"], channel == "stable")
+            base = "https://github.com/draco1738/prettTV/releases/download/" + tag
+            self.assertEqual(plan["manifestUrl"], base + "/update-manifest.json")
+            self.assertEqual(plan["apkUrl"], base + "/prettTV-0.8.0.apk")
+            for wrong in ("v0.8.0-beta.038", "v0.8.0-beta.40", "preview", "../" + tag):
+                with self.assertRaisesRegex(ValueError, "tag"):
+                    gate.publication_plan("0.8.0", 39, channel, wrong)
+        for invalid in [("0.8.0", 39, "preview"), ("0.8.0-beta.39", 39, "beta"),
+                        ("0.08.0", 39, "stable"), ("0.8.0", 0, "experimental")]:
+            with self.assertRaises(ValueError):
+                gate.publication_plan(*invalid)
+
     def test_staging_hides_unverified_artifacts_and_preserves_existing_outputs(self):
         target = self.stage / "candidate"
         args = (target, self.stage / self.apk, self.stage / gate.RBTV, self.stage, "java")

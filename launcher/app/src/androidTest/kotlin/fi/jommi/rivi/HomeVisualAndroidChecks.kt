@@ -516,7 +516,7 @@ internal object HomeVisualAndroidChecks {
                     main(instrumentation) { buttons(more.window!!.decorView).single { it.text=="More options" }.performClick() }
                     waitFor(instrumentation) { field("appActionPanel")==null && !activity.hasWindowFocus() }
                     main(instrumentation) {
-                        val advanced=(field("settingsDialogs") as List<*>).filterIsInstance<android.app.AlertDialog>().last { it.isShowing }
+                        val advanced=(field("settingsDialogs") as Collection<*>).filterIsInstance<android.app.AlertDialog>().last { it.isShowing }
                         val list=advanced.listView.adapter
                         val labels=(0 until list.count).map { list.getItem(it).toString() }
                         check(labels.containsAll(listOf("I watched this most recently","Hide from large hero","Hide from Continue watching","About this title / source","Follow new episodes")))
@@ -713,6 +713,27 @@ internal object HomeVisualAndroidChecks {
                 focus("nav-undo")
                 instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
                 waitFor(instrumentation) { settled() && (field("prefs") as Prefs).favourites==before }
+            }
+            test("Spoiler protection clears prior artwork and leaves the direct episode target intact") {
+                main(instrumentation) {
+                    val card=PrettTvCard(activity, field("scale") as Float, PrettTvCard.Mode.CONTINUATION).apply {
+                        tag="protected-episode"
+                    }
+                    val watched=programs.first().copy(id="watched",intentUri="https://example.org/episode/1")
+                    val next=watched.copy(id="unstarted",position=0,summary="PRIVATE SYNOPSIS",
+                        intentUri="https://example.org/episode/2",art="https://example.org/spoiler.jpg")
+                    call("bindProgram",card,watched,586,128)
+                    val old=Bitmap.createBitmap(20,20,Bitmap.Config.ARGB_8888)
+                    try {
+                        card.art=old
+                        call("bindProgram",card,next,586,128)
+                        check(card.previewHidden && card.art==null && card.summary.isEmpty())
+                        check("PRIVATE SYNOPSIS" !in card.contentDescription.toString())
+                        check(bound()["protected-episode"]?.intentUri==next.intentUri)
+                        call("bindProgram",card,watched,586,128)
+                        check(!card.previewHidden)
+                    } finally { old.recycle() }
+                }
             }
             test("Continue watching binding shows episode and remaining fields once without changing provider data") {
                 main(instrumentation) {

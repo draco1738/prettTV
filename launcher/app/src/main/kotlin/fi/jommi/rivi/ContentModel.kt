@@ -33,10 +33,12 @@ data class HomeContent(val watching: List<Program> = emptyList(), val suggestion
     val presentationArtwork:Map<String,PresentationArtwork> = emptyMap(),
     val viewingHistoryMode:ViewingHistoryMode = ViewingHistoryMode.COMBINED,
     // Initial discovery may fill/re-rank until ordinary catalog loading finishes, not artwork.
-    val discoverySettled:Boolean = true) {
+    val discoverySettled:Boolean = true,
+    // Personal Home must never fill an empty personal hero with a shared suggestion.
+    val personalHome:Boolean = false) {
     val visibleWatching: List<Program> get() = watching.filter { it.titleKey !in hiddenWatchingTitles }
     val feature: Program? get() = watching.filter { it.titleKey !in hiddenHeroTitles }.maxByOrNull { it.engagedAt }
-        ?: if(viewingHistoryMode==ViewingHistoryMode.COMBINED)suggestions.firstOrNull { it.titleKey !in hiddenHeroTitles } else null
+        ?: if(viewingHistoryMode==ViewingHistoryMode.COMBINED && !personalHome)suggestions.firstOrNull { it.titleKey !in hiddenHeroTitles } else null
 }
 
 object ContentPolicy {

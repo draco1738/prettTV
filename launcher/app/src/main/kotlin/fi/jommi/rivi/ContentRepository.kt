@@ -34,6 +34,8 @@ class ContentRepository(private val context: Context, private val deliver: (Home
     @Volatile private var generation = 0
     @Volatile private var active = false
     private var settingsGeneration=SettingsBackupGuard.generation
+    private val privacy=HomePrivacyGate(context)
+    @Volatile private var modeGeneration=privacy.generation
     private val refreshState=ContentRefreshState()
     private var statusTask:Runnable?=null
     // Only the UI thread owns the delivered snapshot; status changes never rebuild its rows.
@@ -81,12 +83,17 @@ class ContentRepository(private val context: Context, private val deliver: (Home
     fun followedShows():List<FollowedShow> = personal.followedShows()
     fun followShow(program:Program) { personal.follow(program); refresh() }
     fun unfollowShow(key:String) { personal.unfollow(key); refresh() }
-    fun dismissEpisode(id:String) { worker.post { episodeCatalog.dismiss(id); refreshOnUi() } }
+    fun dismissEpisode(id:String) {
+        val modeEpoch=modeGeneration
+        worker.post { if(privacy.allowed(modeEpoch)) { episodeCatalog.dismiss(id);refreshOnUi() } }
+    }
     fun requestTeams(callback:(List<SportsTeam>)->Unit) {
+        if(!privacy.allowed(modeGeneration))return
         if(availableTeams.isNotEmpty())callback(availableTeams)
         else { pendingTeamsCallback=callback; refresh() }
     }
     fun acknowledgeReminder(event:SportsEvent) {
+        if(!privacy.allowed(modeGeneration))return
         val keys=reminderPrefs.getStringSet("shown",emptySet()).orEmpty().toMutableSet()
         keys.add(SportsPolicy.reminderKey(event))
         reminderPrefs.edit().putStringSet("shown",keys.sortedByDescending { it.substringAfterLast(':').toLongOrNull() ?: 0 }.take(256).toSet()).apply()
@@ -96,6 +103,14 @@ class ContentRepository(private val context: Context, private val deliver: (Home
     private val refreshTask = Runnable { load() }
 
     fun start(packages: Set<String>, hiddenPackages: Set<String>, catalogEnabled: Boolean,preferredPackages:List<String> = emptyList(),services:Set<String>?=null,balancedArtwork:Boolean=false) {
+        val modeEpoch=privacy.generation
+        if(modeGeneration!=modeEpoch || !privacy.allowed(modeEpoch)) {
+            stop()
+            delivered=HomeContent()
+            recommendationServices=emptySet();availableServices=emptySet()
+            modeGeneration=modeEpoch
+        }
+        if(!privacy.allowed(modeEpoch))return
         if(SettingsBackupGuard.busy || SettingsBackupGuard.recoveryRequired)return
         settingsGeneration=SettingsBackupGuard.generation
         installed = packages.toSet(); hidden = hiddenPackages.toSet(); discovery = catalogEnabled; active = true
@@ -122,7 +137,7 @@ class ContentRepository(private val context: Context, private val deliver: (Home
         if (observing) { try { context.contentResolver.unregisterContentObserver(observer) } catch (_: Exception) { }; observing = false }
     }
     fun close() { stop(); thread.quitSafely() }
-    fun refresh() { if (active && !SettingsBackupGuard.busy && !SettingsBackupGuard.recoveryRequired && settingsGeneration==SettingsBackupGuard.generation) {
+    fun refresh() { if (active && privacy.allowed(modeGeneration) && !SettingsBackupGuard.busy && !SettingsBackupGuard.recoveryRequired && settingsGeneration==SettingsBackupGuard.generation) {
         generation++; statusTask?.let(ui::removeCallbacks); statusTask=null
         readingAttempt?.transport?.cancel()
         artworkResolver.cancel()
@@ -132,15 +147,18 @@ class ContentRepository(private val context: Context, private val deliver: (Home
     } }
 
     private fun deliverStatus(content:HomeContent=delivered) {
+        if(!privacy.allowed(modeGeneration))return
         if(SettingsBackupGuard.busy || SettingsBackupGuard.recoveryRequired || settingsGeneration!=SettingsBackupGuard.generation)return
         if(content.viewingHistoryMode!=ViewingHistoryMode.read(context))return
-        delivered=refreshState.snapshot().applyTo(content)
+        delivered=refreshState.snapshot().applyTo(personal.filterHome(content))
         deliver(delivered)
     }
 
     private fun sourceFailed() { readingAttempt?.takeIf { active && it.generation==generation }?.failed=true }
 
     private fun load() {
+        val modeEpoch=modeGeneration
+        if(!privacy.allowed(modeEpoch))return
         if(SettingsBackupGuard.busy || SettingsBackupGuard.recoveryRequired)return
         val settingsEpoch=settingsGeneration
         val historyMode=ViewingHistoryMode.read(context)
@@ -151,7 +169,7 @@ class ContentRepository(private val context: Context, private val deliver: (Home
         val heroHidden=if(useArtwork)context.getSharedPreferences("pretttv",Context.MODE_PRIVATE)
             .getStringSet("hiddenHeroTitles",emptySet()).orEmpty().toSet() else emptySet()
         worker.post {
-            fun current() = active && g == generation && settingsEpoch==SettingsBackupGuard.generation &&
+            fun current() = active && g == generation && privacy.allowed(modeEpoch) && settingsEpoch==SettingsBackupGuard.generation &&
                 !SettingsBackupGuard.busy && !SettingsBackupGuard.recoveryRequired && ViewingHistoryMode.read(context)==historyMode
             if(!current())return@post
             val attempt=RefreshAttempt(g,::current)
@@ -206,9 +224,9 @@ class ContentRepository(private val context: Context, private val deliver: (Home
                 if(usablePublished==null)add("preview_program")
                 if(usableWatching==null)add("watch_next_program")
             }
-            val selectedWatching=selectViewingHistory(playback,watching,historyMode,available,excluded,settingsEpoch,cachedFeeds)
+            val selectedWatching=selectViewingHistory(playback,watching,historyMode,available,excluded,settingsEpoch,cachedFeeds,modeEpoch)
             if(!current())return@post
-            val inferenceWatching=if(historyMode==ViewingHistoryMode.COMBINED)watching else selectedWatching
+            val inferenceWatching=if(historyMode==ViewingHistoryMode.COMBINED && modeEpoch==0L)personal.filterWatching(watching) else selectedWatching
             val services=(selectedServices ?: RecommendationPolicy.inferredServices(inferenceWatching)).intersect(available)
             recommendationServices=services
             availableServices=(watching+previews).map { it.packageName }.toSet()+RecommendationPolicy.knownServices.intersect(available)
@@ -226,18 +244,18 @@ class ContentRepository(private val context: Context, private val deliver: (Home
                 val releases=snapshot.recent(System.currentTimeMillis())
                 // Older feedback records may contain only a canonical ID. Remember the exact
                 // source title before filtering it away so discovery experiences can hide copies.
-                personal.rememberDismissedTitles(watching+previews+catalogRows+catalogBrowse+releases,settingsEpoch)
+                personal.rememberDismissedTitles(selectedWatching+previews+catalogRows+catalogBrowse+releases,settingsEpoch,modeEpoch)
                 val cleanWatching=selectedWatching
                 val cleanReleases=ContentPolicy.clean(releases,excluded).filterNot { feedback.isDismissed(it) }
                 val rows=RecommendationPolicy.build(previews,catalogRows+catalogBrowse,catalogBrowse,cleanWatching,cleanReleases,services,priority,excluded,feedback=feedback)
                 val liveGames=if(useCatalog)SportsPolicy.upcoming(games,System.currentTimeMillis(),favoriteTeams) else emptyList()
-                val base = HomeContent(watching=selectedWatching,suggestions=rows.suggestions,viewingHistoryMode=historyMode,discoverySettled=discoverySettled,
+                val base = personal.filterHome(HomeContent(watching=selectedWatching,suggestions=rows.suggestions,viewingHistoryMode=historyMode,discoverySettled=discoverySettled,
                     trending=rows.trending,newReleases=cleanReleases,discover=rows.discover,
                     liveSports=ContentPolicy.clean(published.filter { it.liveSports },excluded),
                     games=liveGames,snapshotAt=maxOf(sharedAt,catalogAt),offline=online==false,
                     newEpisodes=episodeSnapshot.eligible(available,excluded).alerts,episodeStatus=episodeSnapshot.status,availableTeams=availableTeams,
                     kickoffReminders=if(personal.kickoffRemindersEnabled())SportsPolicy.reminders(liveGames,System.currentTimeMillis(),favoriteTeams,
-                        reminderPrefs.getStringSet("shown",emptySet()).orEmpty()) else emptyList())
+                        reminderPrefs.getStringSet("shown",emptySet()).orEmpty()) else emptyList()))
                 artworkSelection=base.copy(hiddenHeroTitles=heroHidden)
                 val targets=if(useArtwork)BalancedArtworkPolicy.discoveryCandidates(artworkSelection,services,priority,feedback)+listOfNotNull(artworkSelection.feature) else emptyList()
                 val result=if(useArtwork)base.copy(presentationArtwork=artworkResolver.cached(targets,System.currentTimeMillis())) else base
@@ -295,12 +313,16 @@ class ContentRepository(private val context: Context, private val deliver: (Home
                     availableTeams=teams
                     val callback=pendingTeamsCallback; pendingTeamsCallback=null
                     // A later content refresh does not invalidate a directory already requested by this visible picker.
-                    ui.post { if(active && settingsEpoch==SettingsBackupGuard.generation && !SettingsBackupGuard.busy && !SettingsBackupGuard.recoveryRequired)callback?.invoke(teams) }
+                    ui.post { if(active && privacy.allowed(modeEpoch) && settingsEpoch==SettingsBackupGuard.generation && !SettingsBackupGuard.busy && !SettingsBackupGuard.recoveryRequired)callback?.invoke(teams) }
                 }
             }
             if(current()) {
                 val saved=CatalogWriteGate.commit(::current) {
-                    offlineStore.save(OfflineSnapshot(lastShared,lastCatalog,games,sharedAt,catalogAt))
+                    // Never serialize private-session provider samples into the offline cache.
+                    val cacheFeeds=if(modeEpoch==0L)lastShared else lastShared.copy(
+                        watching=selectedWatching.filter { it.id.startsWith("watch_next_program:") },
+                        published=previews+selectedWatching.filter { it.id.startsWith("preview_program:") })
+                    offlineStore.save(OfflineSnapshot(cacheFeeds,lastCatalog,games,sharedAt,catalogAt))
                 }
                 snapshotStatus=if(saved)"saved" else "write unavailable"
                 completedRefreshes++; refreshError=if(attempt.failed)"Some sources unavailable" else "none"
@@ -435,11 +457,12 @@ class ContentRepository(private val context: Context, private val deliver: (Home
     companion object {
         /** Host-testable boundary: no provider progress can reach local-only consumers. */
         internal fun selectViewingHistory(history:PlaybackHistory,rows:List<Program>,mode:ViewingHistoryMode,
-            available:Set<String>,excluded:Set<String>,settingsEpoch:Long,cachedFeeds:Set<String> = emptySet()):List<Program> {
+            available:Set<String>,excluded:Set<String>,settingsEpoch:Long,cachedFeeds:Set<String> = emptySet(),
+            modeGeneration:Long=history.modeGeneration):List<Program> {
             // A stale provider clock may place a newly played episode beyond the display cap.
             // Apply that cap only after ranking local and provider evidence together.
             val candidates=ProviderPlaybackPolicy.candidates(rows,available,excluded)
-            val merged=history.merge(candidates,settingsEpoch,mode,cachedFeeds)
+            val merged=history.merge(candidates,settingsEpoch,mode,cachedFeeds,modeGeneration)
             return ContentPolicy.clean(merged.filter { it.packageName in available },excluded)
         }
         private const val STREMIO="com.stremio.one"

@@ -22,8 +22,11 @@ object PlaybackPolicy {
 }
 
 /** Local confirmations and separately observed provider progress; timestamps alone never count. */
-class PlaybackHistory internal constructor(private val prefs:android.content.SharedPreferences) {
-    constructor(context:Context):this(context.getSharedPreferences("prett-playback",Context.MODE_PRIVATE))
+class PlaybackHistory internal constructor(private val prefs:android.content.SharedPreferences,
+    private val privacy:HomePrivacyGate=HomePrivacyGate(),private val personal:PersonalizationStore?=null) {
+    constructor(context:Context):this(context.getSharedPreferences("prett-playback",Context.MODE_PRIVATE),
+        HomePrivacyGate(context),PersonalizationStore(context))
+    internal val modeGeneration get()=privacy.generation
     companion object { private val historyLock=Any(); private const val MAX_KNOWN=2000 }
     private fun key(p:Program)=p.packageName+"|"+p.titleKey
     private fun json(p:Program)=JSONObject().put("id",p.id).put("title",p.title).put("detail",p.detail).put("art",p.art)
@@ -64,14 +67,21 @@ class PlaybackHistory internal constructor(private val prefs:android.content.Sha
         return JSONArray().also { array -> ordered.take(MAX_KNOWN).forEach { array.put(it.first) } }.toString()
     }
     fun merge(rows:List<Program>,settingsGeneration:Long=SettingsBackupGuard.generation,
-        mode:ViewingHistoryMode=ViewingHistoryMode.COMBINED,cachedFeeds:Set<String> = emptySet()):List<Program> =
+        mode:ViewingHistoryMode=ViewingHistoryMode.COMBINED,cachedFeeds:Set<String> = emptySet(),
+        modeGeneration:Long=privacy.generation):List<Program> =
         SettingsBackupGuard.writeResult(emptyList(),settingsGeneration) { synchronized(historyLock) {
+        if(!privacy.allowed(modeGeneration))return@synchronized emptyList()
         val now=System.currentTimeMillis(); val cutoff=prefs.getLong("baselineCutoff",now)
         val initialImport=!prefs.contains("baselineCutoff")
         val previous=known()
+        val choices=personal?.ownershipSnapshot().orEmpty()
+        val eligible=privacy.afterPrivateViewing(rows,modeGeneration,cachedFeeds,
+            prior={ p -> previous[key(p)]?.takeUnless { it.optBoolean("providerAbsent") }?.let(::program) },
+            claimed={ p -> choices[p.titleKey]?.choice==TitleOwnership.MINE })
+            .filterNot { choices[it.titleKey]?.choice==TitleOwnership.NOT_MINE }
         fun progressBaseline(record:JSONObject)=program(record.optJSONObject("providerProgressBaseline") ?: record)
         fun cached(p:Program)=p.id.substringBefore(':') in cachedFeeds
-        val changed=rows.filter { p -> !cached(p) && previous[key(p)]?.takeUnless { it.optBoolean("providerAbsent") }
+        val changed=eligible.filter { p -> !cached(p) && previous[key(p)]?.takeUnless { it.optBoolean("providerAbsent") }
             ?.let { ProviderPlaybackPolicy.changed(program(it),p,progressBaseline(it)) }==true }
         // Keep a repeatable order for simultaneous changes. Metadata-only refreshes must
         // not reshuffle them just because their provider republished rows in a new order.
@@ -90,7 +100,7 @@ class PlaybackHistory internal constructor(private val prefs:android.content.Sha
         val edit=prefs.edit().putLong("baselineCutoff",cutoff)
         observations.values.maxOrNull()?.let { edit.putLong("providerLastObserved",maxOf(it,prefs.getLong("providerLastObserved",0))) }
         val records=linkedMapOf<String,JSONObject>()
-        val result=rows.map { incoming ->
+        val result=eligible.map { incoming ->
             val k=key(incoming); val prior=previous[k]
             // An older offline snapshot cannot move a title, undo its progress or reset
             // its anchor so the next live refresh appears to be another playback event.
@@ -120,7 +130,8 @@ class PlaybackHistory internal constructor(private val prefs:android.content.Sha
         previous.filterKeys { it !in records }.forEach { (k,record) ->
             localSnapshot(record)?.let { local -> records[k]=record.put("localSnapshot",json(local)).put("providerAbsent",true) }
         }
-        edit.putString("known",encodeKnown(records)).apply()
+        edit.putString("known",encodeKnown(records))
+        if(!privacy.publish(modeGeneration) { edit.apply() })return@synchronized emptyList()
         val selected=if(mode==ViewingHistoryMode.COMBINED)result else records.values.mapNotNull { record ->
             localSnapshot(record)?.let { local ->
                 val provider=program(record)
@@ -128,7 +139,7 @@ class PlaybackHistory internal constructor(private val prefs:android.content.Sha
                 if(compatibleTitle(local,provider))local.copy(art=provider.art.ifBlank { local.art },posterArt=provider.posterArt.ifBlank { local.posterArt }) else local
             }
         }
-        ContentPolicy.chronological(selected)
+        ContentPolicy.chronological(personal?.filterWatching(selected) ?: selected)
     } }
     /** A title association is not episode equivalence, even when session text names an episode. */
     private fun titleOnly(p:Program)=Program(id="local:${key(p)}",title=p.title,detail=p.app,
@@ -136,48 +147,63 @@ class PlaybackHistory internal constructor(private val prefs:android.content.Sha
 
     /** Deliberate user correction: the selected row's metadata and progress are accepted explicitly. */
     fun confirm(p:Program,position:Long=p.position,duration:Long=p.duration,eventAt:Long=System.currentTimeMillis(),
-        settingsGeneration:Long=SettingsBackupGuard.generation) =
-        recordLocal(p,position,duration,eventAt,settingsGeneration)
+        settingsGeneration:Long=SettingsBackupGuard.generation,modeGeneration:Long=privacy.generation) =
+        recordLocal(p,position,duration,eventAt,settingsGeneration,modeGeneration)
 
     /** Automatic title-only playback. Progress must come from the session, never the matched row. */
     fun observe(p:Program,position:Long,duration:Long=0,eventAt:Long=System.currentTimeMillis(),
-        settingsGeneration:Long=SettingsBackupGuard.generation) =
-        recordLocal(titleOnly(p),position,duration,eventAt,settingsGeneration)
+        settingsGeneration:Long=SettingsBackupGuard.generation,modeGeneration:Long=privacy.generation) =
+        recordLocal(titleOnly(p),position,duration,eventAt,settingsGeneration,modeGeneration)
 
-    private data class Sample(val key:String,val event:Long,val generation:Long,val known:String)
+    private data class Sample(val key:String,val event:Long,val generation:Long,val mode:Long,val known:String)
     private var lastSample:Sample?=null // Protected by historyLock. Invalidated by a new snapshot or restore.
-    private fun recordLocal(p:Program,position:Long,duration:Long,eventAt:Long,settingsGeneration:Long) =
-        SettingsBackupGuard.tryWrite(settingsGeneration) { synchronized(historyLock) {
+    private fun recordLocal(p:Program,position:Long,duration:Long,eventAt:Long,settingsGeneration:Long,modeGeneration:Long) =
+        SettingsBackupGuard.writeResult(false,settingsGeneration) { synchronized(historyLock) {
+        if(!privacy.allowed(modeGeneration) || personal?.ownership(p)==TitleOwnership.NOT_MINE)return@synchronized false
         val k=key(p)
         val sample=lastSample
         val continuing=p.id=="local:$k" && sample!=null && sample.key==k && sample.event==eventAt &&
-            sample.generation==settingsGeneration && prefs.getString("known",null)==sample.known &&
+            sample.generation==settingsGeneration && sample.mode==modeGeneration && prefs.getString("known",null)==sample.known &&
             prefs.getLong("event:$k",0)==eventAt
         if(continuing && prefs.getLong("position:$k",0)==position && prefs.getLong("duration:$k",0)==duration)
-            return@synchronized
+            return@synchronized true
         val playedAt=ProviderPlaybackPolicy.nextObservedAt(System.currentTimeMillis(),recencyCeiling())
         val edit=prefs.edit().putLong("played:$k",playedAt).putLong("position:$k",position.coerceAtLeast(0))
             .putLong("duration:$k",duration.coerceAtLeast(0)).putLong("event:$k",eventAt.coerceAtLeast(0))
         // localSnapshot() always overlays the current scalar progress. Avoid sorting,
         // encoding and parsing the entire store again for every tick of the same event.
-        if(continuing) {
-            edit.apply()
-            return@synchronized
-        }
+        if(continuing)return@synchronized privacy.publish(modeGeneration) { edit.apply() }
         val records=known().toMutableMap()
         records[k]=(records[k] ?: json(p).put("providerAbsent",true))
             .put("localSnapshot",json(withProgress(p,position.coerceAtLeast(0),duration.coerceAtLeast(0),playedAt)))
         val encoded=encodeKnown(records,k)
-        edit.putString("known",encoded).apply()
-        lastSample=if(p.id=="local:$k")Sample(k,eventAt,settingsGeneration,encoded) else null
+        edit.putString("known",encoded)
+        if(!privacy.publish(modeGeneration) { edit.apply() })return@synchronized false
+        lastSample=if(p.id=="local:$k")Sample(k,eventAt,settingsGeneration,modeGeneration,encoded) else null
+        true
     } }
     private fun recencyCeiling()=prefs.all.entries.asSequence().filter {
         it.key=="providerLastObserved" || it.key.startsWith("providerObserved:") || it.key.startsWith("played:") || it.key.startsWith("baseline:")
     }.mapNotNull { it.value as? Long }.maxOrNull()?.coerceAtLeast(0) ?: 0
+
+    /** Worker-only search source. Never read a shared provider row as a local session,
+     * never merge or persist a sample, and discard results across either boundary. */
+    internal fun searchHistory(modeGeneration:Long,settingsGeneration:Long):List<Program> {
+        fun current()=privacy.allowed(modeGeneration) && settingsGeneration==SettingsBackupGuard.generation &&
+            !SettingsBackupGuard.busy && !SettingsBackupGuard.recoveryRequired
+        if(!current())return emptyList()
+        val local=synchronized(historyLock) {
+            if(!current())return emptyList()
+            known().values.mapNotNull(::localSnapshot)
+        }
+        val ordered=ContentPolicy.chronological(personal?.filterWatching(local) ?: local)
+        return if(current())ordered else emptyList()
+    }
+
     private data class MatchIndex(val raw:String?,val generation:Long,val pkg:String,val titles:Map<String,List<Program>>)
     @Volatile private var index:MatchIndex?=null
     fun match(pkg:String,labels:List<String>):Program? {
-        if(labels.isEmpty() || SettingsBackupGuard.busy || SettingsBackupGuard.recoveryRequired)return null
+        if(labels.isEmpty() || !privacy.allowed() || SettingsBackupGuard.busy || SettingsBackupGuard.recoveryRequired)return null
         val generation=SettingsBackupGuard.generation
         val raw=prefs.getString("known","[]")
         val candidates=index?.takeIf { it.generation==generation && it.pkg==pkg && it.raw==raw } ?:
@@ -195,7 +221,8 @@ class PlaybackHistory internal constructor(private val prefs:android.content.Sha
                 end=text.lastIndexOf(' ',end-1)
             }
         }
-        if(matching.size==1 && labels.any { PlaybackPolicy.matches(matching.first().title,it) })return titleOnly(matching.first())
+        if(matching.size==1 && personal?.ownership(matching.first())!=TitleOwnership.NOT_MINE &&
+            labels.any { PlaybackPolicy.matches(matching.first().title,it) })return titleOnly(matching.first())
         // Opening a title is not proof of playback. Missing/ambiguous metadata stays unknown.
         return null
     }

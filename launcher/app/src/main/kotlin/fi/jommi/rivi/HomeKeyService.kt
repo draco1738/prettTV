@@ -18,7 +18,7 @@ open class HomeKeyService : AccessibilityService() {
 
     // During the double-confirmed stock restore, Google Home must remain visible. After success
     // the persisted pause keeps this true across restarts until helpers are resumed.
-    protected open fun redirectPaused(): Boolean = StockRecoveryStore.paused(this) ||
+    protected open fun redirectPaused(): Boolean = HomeModes.safe(this) || StockRecoveryStore.paused(this) ||
         StockRecoverySession.state.phase == StockRecoverySession.Phase.RESTORING
 
     protected open fun openHome() {

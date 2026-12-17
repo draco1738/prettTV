@@ -23,6 +23,7 @@ RBTV = "RBTV-3.0.320.apk"
 RBTV_SHA = "5e7f0b4eb571d4c662678cad8cd18254ec8abd55ead230d2f8e7ab684ff8f279"
 RBTV_SIGNER = "9dc7d4202e31b81fcef60937d02cfeac67e260559c299b47d82cc0c521f9117e"
 MANIFEST = "update-manifest.json"
+CHANNELS = ("stable", "beta", "experimental")
 REQUIRED = {"install.sh", "install.ps1", "restore.sh", "adb/common.sh", "LICENSE",
             "THIRD_PARTY_NOTICES.md"}
 
@@ -50,6 +51,20 @@ def version():
     codes = re.findall(r"(?m)^\s*versionCode\s*=\s*([1-9][0-9]*)\s*$", gradle)
     require(len(names) == len(codes) == 1, "Expected one release version and code in app/build.gradle.kts")
     return names[0], int(codes[0])
+
+
+def publication_plan(name, code, channel, tag=None):
+    """Describe the exact GitHub target, never publish or mutate a remote release."""
+    require(channel in CHANNELS, "Unknown release channel")
+    number = r"(?:0|[1-9][0-9]{0,8})"
+    require(re.fullmatch(rf"{number}\.{number}\.{number}", name) and 0 < code <= 2_147_483_647,
+            "Version or build number is outside the updater's supported range")
+    preview = channel != "stable"
+    expected = f"v{name}-{channel}.{code}" if preview else f"v{name}"
+    require(tag is None or tag == expected, f"Expected {channel} tag {expected}")
+    base = f"https://github.com/draco1738/prettTV/releases/download/{expected}"
+    return dict(channel=channel, tag=expected, prerelease=preview, makeLatest=not preview,
+                manifestUrl=f"{base}/{MANIFEST}", apkUrl=f"{base}/prettTV-{name}.apk")
 
 
 def unique(pairs):
@@ -243,16 +258,21 @@ def main():
     parser.add_argument("--build-tools", type=Path, required=True, help="Android SDK build-tools/35.0.0 directory")
     parser.add_argument("--apk", type=Path, help="Signed launcher APK to package into a new stage")
     parser.add_argument("--companion", type=Path, help="Pinned RBTV APK to include with --apk")
+    parser.add_argument("--channel", choices=CHANNELS, default="stable", help="GitHub release channel (default: stable)")
+    parser.add_argument("--tag", help="Reject a proposed GitHub tag that disagrees with this channel and build")
     java_home = os.environ.get("JAVA_HOME")
     parser.add_argument("--java", default=str(Path(java_home) / "bin/java") if java_home else "java")
     args = parser.parse_args()
+    plan = publication_plan(*version(), args.channel, args.tag)
     stage, tools = args.stage.absolute(), args.build_tools.resolve()
     if args.apk or args.companion:
         require(args.apk and args.companion, "Use --apk and --companion together")
         result = stage_verified(stage, args.apk, args.companion, tools, args.java)
     else:
         result = verify(stage, tools, args.java)
-    print(json.dumps(result, indent=2))
+    require(plan == publication_plan(result["version"], result["versionCode"], args.channel, args.tag),
+            "Release version changed during validation")
+    print(json.dumps(dict(result, githubPlan=plan), indent=2))
 
 
 if __name__ == "__main__":

@@ -25,12 +25,13 @@ internal object PlaybackObservation {
     }
 
     fun record(history:PlaybackHistory,p:Program,playingForMs:Long,position:Long,duration:Long?,
-        eventAt:()->Long={ System.currentTimeMillis() },settingsGeneration:Long=SettingsBackupGuard.generation):Boolean {
+        eventAt:()->Long={ System.currentTimeMillis() },settingsGeneration:Long=SettingsBackupGuard.generation,
+        modeGeneration:Long=history.modeGeneration):Boolean {
         val observedDuration=duration?.takeIf { it>0 } ?: 0L
         if(!p.watchingSource || p.catalog || p.liveSports || playingForMs<MIN_PLAY_MS || position<MIN_PLAY_MS ||
             (observedDuration>0 && observedDuration<180_000))return false
         val observedPosition=if(observedDuration>0)position.coerceAtMost(observedDuration) else position
-        return history.observe(p,observedPosition,observedDuration,eventAt(),settingsGeneration)
+        return history.observe(p,observedPosition,observedDuration,eventAt(),settingsGeneration,modeGeneration)
     }
 }
 
@@ -63,6 +64,7 @@ class PlaybackTracker:NotificationListenerService() {
         private var instance:PlaybackTracker?=null
         fun pauseForStock() { instance?.close() }
         fun resumeAfterStock() { instance?.onListenerConnected() }
+        fun onHomeModeChanged() { instance?.worker?.modeChanged() }
     }
     private data class EventKey(val session:MediaSession.Token,val title:String,val mediaId:String,val episode:String)
     private var worker:SessionWorker?=null
@@ -88,8 +90,11 @@ class PlaybackTracker:NotificationListenerService() {
         private val manager=getSystemService(MediaSessionManager::class.java)
         private val changed=MediaSessionManager.OnActiveSessionsChangedListener { attach(it.orEmpty()) }
         private var settingsGeneration=SettingsBackupGuard.generation
+        private var homeGeneration=HomeModes.generation(this@PlaybackTracker)
+        private val privateSessions=HashSet<MediaSession.Token>()
         @Volatile private var stopped=false
         private val sample=Runnable { scan() }
+        fun modeChanged() { handler.post { requestScan() } }
 
         fun start() {
             handler.post {
@@ -127,6 +132,7 @@ class PlaybackTracker:NotificationListenerService() {
             controllers.forEach { c ->
                 val cb=object:MediaController.Callback() {
                     override fun onPlaybackStateChanged(state:PlaybackState?) {
+                        if(state?.state!=PlaybackState.STATE_PLAYING)privateSessions.remove(c.sessionToken)
                         if(state?.state!=PlaybackState.STATE_PLAYING || state.position<0)
                             window.resetIf { it.session==c.sessionToken }
                         requestScan()
@@ -135,6 +141,7 @@ class PlaybackTracker:NotificationListenerService() {
                     override fun onSessionDestroyed() {
                         if(callbacks[c]!==this)return
                         callbacks.remove(c)
+                        privateSessions.remove(c.sessionToken)
                         window.resetIf { it.session==c.sessionToken }
                         confirmedEvents.removeMatching { it.session==c.sessionToken }
                         requestScan()
@@ -148,19 +155,31 @@ class PlaybackTracker:NotificationListenerService() {
         private fun scan() {
             if(stopped)return
             if(StockRecoveryStore.paused(this@PlaybackTracker)) { stop();return }
+            val modeEpoch=HomeModes.generation(this@PlaybackTracker)
+            val paused=HomeModes.paused(this@PlaybackTracker)
+            val present=callbacks.keys.mapTo(HashSet()) { it.sessionToken }
+            privateSessions.retainAll(present)
+            if(paused || modeEpoch!=homeGeneration) {
+                homeGeneration=modeEpoch;window.clear();confirmedEvents.clear()
+                // Only opaque session tokens survive this boundary, in memory. Never
+                // read guest labels, and don't treat ongoing guest playback as owner activity.
+                callbacks.keys.filter { it.playbackState?.state==PlaybackState.STATE_PLAYING }
+                    .forEach { privateSessions.add(it.sessionToken) }
+                if(paused)return
+            }
             val epoch=SettingsBackupGuard.generation
             if(SettingsBackupGuard.busy || SettingsBackupGuard.recoveryRequired || settingsGeneration!=epoch) {
                 settingsGeneration=epoch;window.clear();confirmedEvents.clear()
                 handler.postDelayed(sample,5_000)
                 return
             }
-            val present=callbacks.keys.mapTo(HashSet()) { it.sessionToken }
             var playing:MediaSession.Token?=null
             var activeKey:EventKey?=null
             for(c in callbacks.keys) {
                 val state=c.playbackState ?: continue
                 if(state.state!=PlaybackState.STATE_PLAYING)continue
                 playing=c.sessionToken
+                if(c.sessionToken in privateSessions)break
                 // Do not substitute a lower-priority background session when the active
                 // one is missing reliable metadata or position.
                 val m=c.metadata ?: break
@@ -179,7 +198,7 @@ class PlaybackTracker:NotificationListenerService() {
                 val elapsed=window.observe(key,now,bounded) ?: break
                 if(!stopped && !StockRecoveryStore.paused(this@PlaybackTracker)) {
                     PlaybackObservation.record(history,p,elapsed,bounded,duration,
-                        { confirmedEvents.confirm(key,System.currentTimeMillis()) },epoch)
+                        { confirmedEvents.confirm(key,System.currentTimeMillis()) },epoch,modeEpoch)
                 }
                 break
             }
