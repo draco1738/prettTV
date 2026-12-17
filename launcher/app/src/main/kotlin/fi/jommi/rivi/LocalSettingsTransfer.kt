@@ -85,7 +85,7 @@ object LocalSettingsTransfer {
                 parsed["state"]?.let { require(it is String); PersonalizationStore.validateStateImport(it) }
             }
             validateKnownKeys(name,parsed)
-            parsed
+            if(name=="home")HomeLayoutSelection.restored(parsed) else parsed
         }
         return Prepared(prepared.filterKeys { it in storeNames })
     }
@@ -124,7 +124,8 @@ object LocalSettingsTransfer {
         plan.values.forEach { (name,values) ->
             values.keys.forEach { key ->
                 require(when(name) {
-                    "home" -> key in setOf("layout","focus","weatherLocation","weatherUnits","interfaceSize","historySource",
+                    "home" -> key in setOf("layout",HomeLayoutSelection.APPLIED,HomeLayoutSelection.PINS,
+                        "focus","weatherLocation","weatherUnits","interfaceSize","historySource",
                         "discovery","tvPermissionAsked","weatherEnabled","quietMotion","sportsPackages","preferredServices",
                         "hiddenHeroTitles","hiddenWatchingTitles") || key.startsWith("hiddenTitleLabel:")
                     "apps" -> key in setOf("fav","focus","theme","motion","recent","fav_init","hidden")
@@ -142,8 +143,8 @@ object LocalSettingsTransfer {
         values.forEach { (key,value)->
             val expected=when(name) {
                 "home"->when {
-                    key in setOf("layout","focus","weatherLocation","weatherUnits","interfaceSize","historySource") || key.startsWith("hiddenTitleLabel:")->"string"
-                    key in setOf("discovery","tvPermissionAsked","weatherEnabled","quietMotion")->"boolean"
+                    key in setOf("layout",HomeLayoutSelection.PINS,"focus","weatherLocation","weatherUnits","interfaceSize","historySource") || key.startsWith("hiddenTitleLabel:")->"string"
+                    key in setOf("discovery","tvPermissionAsked","weatherEnabled","quietMotion",HomeLayoutSelection.APPLIED)->"boolean"
                     key in setOf("sportsPackages","preferredServices","hiddenHeroTitles","hiddenWatchingTitles")->"set"
                     else->null
                 }
@@ -169,6 +170,7 @@ object LocalSettingsTransfer {
                 else->true
             }) { "Invalid type for $name/$key" }
             if(name=="home" && key=="historySource")require(value=="COMBINED" || value=="THIS_TV_ONLY") { "Invalid history source" }
+            if(name=="home" && key==HomeLayoutSelection.PINS)require(DeskPins.decode(value as String).encode()==value) { "Invalid Desk pins" }
             if(name=="home" && key=="weatherLocation")require(WeatherRepository.validateLocationJson(value as String)) { "Invalid weather location" }
             if(name=="home" && key=="weatherUnits")require(value=="F" || value=="C") { "Invalid weather units" }
             if(name=="home" && key=="interfaceSize")require(HomeInterfaceSize.entries.any { it.name==value }) { "Invalid Home interface size" }

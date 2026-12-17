@@ -2,9 +2,9 @@
 
 [Documentation](README.md) · [Project home](../README.md) · [Content and sports](content-and-sports.md)
 
-Choose a layout, arrange your apps and use the remote to move through your Home screen. The same apps, viewing history and feeds are available in all three layouts.
+Choose a layout, arrange your apps and use the remote to move through your Home screen. The same apps, viewing history and feeds are available in all four layouts.
 
-The controls below describe the 0.8.0 development branch. [Validation](validation.md) separates local checks from physical TV observations.
+The controls below describe the 0.9.0 development branch. [Validation](validation.md) separates local checks from physical TV observations.
 
 ## Personal Home
 
@@ -45,11 +45,23 @@ Open **Settings → Home & apps → Layout** to switch. Every layout uses the sa
 | --- | --- |
 | **A · Cinema** | Wide feature with content rows below. |
 | **B · Quiet** | Apps first, followed by content rows. |
-| **C · Balanced** | Large resume feature, three portrait discovery cards, Browse shows and one finite app row. The default layout. |
+| **C · Balanced** | Large resume feature, three portrait discovery cards, Browse shows and one finite app row. |
+| **After Hours** | Recent titles on the left, one large picture and three numbered shortcuts on the right. The default in 0.9.0. |
 
 The default rows below Your apps are **Continue watching · Shows → Continue watching · Movies → Watchlist → New episodes → Live sports → Suggestions → Discover → Trending → New releases**. New episodes appears only when unread alerts exist. The large feature uses the most recent eligible viewing record; [how viewing order works](content-and-sports.md#continue-watching-and-the-large-feature) explains the available data and fallback.
 
 Continue watching applies new chronological ordering immediately and keeps the selected title focused. The hero follows the latest eligible record. Changes in app-published playback progress can contribute a separately stored observation; refreshed timestamps alone cannot. Provider observations may be delayed or come from a shared account, remain separate from confirmed local viewing and do not automatically remove titles from Watchlist.
+
+## After Hours and Director’s Desk
+
+The first owner launch after updating selects After Hours. **Settings → Home & apps → Layout → C · Balanced** restores the previous design. Cinema and Quiet remain available. Choosing a layout leaves your app order and watch history alone.
+
+- **Up / Down** moves through up to five recent titles. **OK** opens the selected title. A service that supplies no usable resume link may open its app instead. Hold OK for title options. **Back** returns to the newest eligible title.
+- **Right** moves to the picture. **Down** from there reaches the three shortcuts, then your apps. With Home open, digits **1–3** open the matching shortcuts. Using a number while the strip is hidden brings it back.
+- **Hold OK on a shortcut** to replace it, move it left or right, widen it or return it to automatic selection. Pick from visible apps, available shows and movies, or the Live sports row. If a saved destination disappears, an available one fills in until it returns.
+- **Settings → Home & apps → Director’s Desk** lets you edit all three slots. **Expand After Hours** hides the shortcuts without erasing them. Choose **Show Director’s Desk** to bring them back.
+
+The title list excludes titles hidden from either the hero or Continue watching. If combined viewing history is empty, eligible picks appear under **Suggestions**. Personal Home and This TV only skip that fallback. Guest mode keeps the entire personalized layout hidden. Artwork, episode details and time remaining depend on the provider.
 
 ## Interface size, Undo and recommendations
 
@@ -209,7 +221,7 @@ Open **Settings → Home & apps → Customize rows**, select a row, then choose:
 | **Title limit** | 20, 40 or 60 entries for Suggestions, Discover, Trending and New releases. Default: 60. |
 | **Restore default rows** | Reset order, visibility, sizes and title limits. |
 
-Row preferences apply across A, B and C. Watchlist pagination is independent of discovery limits. The Library remains available below the content rows.
+Row preferences apply across all four layouts. Watchlist pagination is independent of discovery limits. The Library remains available below the content rows.
 
 ## Details, recommendations and undo
 
@@ -236,7 +248,7 @@ Alerts mean **“episode released,” not “confirmed available in your streami
 
 ## Weather beside the clock
 
-Open **Settings → TV & audio → Weather** and enter a **five-digit US ZIP code**. Setting a location enables weather; new installations start with it off and no preset location. Choose **°F or °C**; Fahrenheit is the default. The header shows the resolved place, a small condition icon and the temperature beside the existing clock in all three layouts. Changing the weather location does not change the TV's time zone or clock format.
+Open **Settings → TV & audio → Weather** and enter a **five-digit US ZIP code**. Setting a location enables weather; new installations start with it off and no preset location. Choose **°F or °C**; Fahrenheit is the default. The header shows the resolved place, a small condition icon and the temperature beside the existing clock in all four layouts. Changing the weather location does not change the TV's time zone or clock format.
 
 Weather uses nearby **NWS observation stations**, with the ZIP's approximate location supplied by Zippopotam.us. US ZIP lookup and NWS station coverage are both required; some locations or stations may have no usable reading. A station reading describes its surroundings and may differ from conditions at your home. prettTV does not request GPS permission or read your Google account's address.
 

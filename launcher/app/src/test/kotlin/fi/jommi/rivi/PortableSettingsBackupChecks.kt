@@ -30,6 +30,27 @@ class PortableSettingsBackupChecks {
         finally { dir.deleteRecursively();SettingsBackupGuard.recordRestore(state) }
     }
     private fun snapshot(bytes:ByteArray)=PortableSettingsBackup.decode(bytes,cancel())
+
+    @Test fun deskAndLegacyLayoutsRoundTripWithoutLeakingPinsInThePreview()=fixture { _,stores,backup ->
+        val home=stores.getValue("home")
+        val pins=DeskPins(listOf("app:com.example/.Main","show:1234abcd","shortcut:sports"),wide=1,expanded=true)
+        for(choice in HomeLayout.entries) {
+            HomeLayoutSelection.select(home.edit(),choice).putString(HomeLayoutSelection.PINS,pins.encode()).apply()
+            val expected=home.all
+            val portable=snapshot(backup.exportPortable(cancel()))
+            val summary=PortableSettingsBackup.preview(portable)
+            assertTrue(summary.contains(choice.label))
+            assertFalse(summary.contains("com.example"));assertFalse(summary.contains("1234abcd"))
+            if(choice==HomeLayout.DESK) {
+                assertTrue(summary.contains("3 pinned"));assertTrue(summary.contains("hidden"))
+            }
+            home.values.clear()
+            backup.restore(portable,null,cancel())
+            assertEquals(expected,home.all)
+            assertEquals(choice,HomeLayoutSelection.read(home,SettingsBackupGuard.generation,migrate=true))
+            assertEquals(pins,DeskPins.decode(home.getString(HomeLayoutSelection.PINS,null)))
+        }
+    }
     private fun redigest(bytes:ByteArray):ByteArray {
         val body=bytes.copyOf(bytes.size-32)
         return body+MessageDigest.getInstance("SHA-256").digest(body)

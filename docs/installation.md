@@ -2,7 +2,7 @@
 
 [← prettTV](../README.md) · [Documentation](README.md) · [Build from source](development.md)
 
-The release bundle installs **prettTV + RBTV+** and opens the launcher. **C · Balanced** is the default layout; A and B are available in prettTV Settings.
+The release bundle installs **prettTV + RBTV+** and opens the launcher. The 0.9.0 candidate opens in **After Hours**. Choose **Settings → Home & apps → Layout → C · Balanced** for the previous default. Cinema and Quiet are also available.
 
 ## 1. Get the bundle
 

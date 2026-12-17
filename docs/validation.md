@@ -2,6 +2,20 @@
 
 [← prettTV](../README.md) · [Documentation](README.md) · [Run the checks](stability-testing.md)
 
+## 0.9.0 candidate
+
+**After Hours and Director’s Desk · version code 41.** The first owner launch adopts After Hours. Switching back to C · Balanced records the explicit choice. The new visual fixtures cover the queue, hero, three shortcut positions, app navigation and returning from the editor.
+
+| Check | Result |
+| --- | --- |
+| Windows JVM suite | 802 passed, zero failures, one skipped symlink case in SmartCleanupPolicyTest |
+| Android builds | Signed launcher, isolated stability app, instrumentation APK, test fixture and both website shortcuts built |
+| Release lint | Launcher had zero errors and 29 warnings. Both shortcut modules had no findings. |
+| Upgrade check | The 0.9.0 package matches 0.8.1’s application ID, signing certificate and five requested permissions |
+| Native visual checks | Compiled. Still pending on an awake television, including the app return path and both text sizes. |
+
+The local APK is a candidate build. These checks do not publish a release or advance an updater channel.
+
 ## 0.8.0 candidate
 
 **16 December 2026 · code 39 · [tested source](https://github.com/draco1738/prettTV/commit/2aa4643f71d698508e20504f2c2655f404f5f70f).** The candidate builds on the 0.7.0 branch. The release verifier ran locally with an Experimental channel plan. No release or tag was created.

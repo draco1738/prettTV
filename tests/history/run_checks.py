@@ -45,6 +45,7 @@ source = repo / "launcher/app/src/main/kotlin/fi/jommi/rivi"
 files = [source / name for name in (
     "PlaybackHistory.kt", "ViewingHistoryMode.kt", "ProviderPlaybackPolicy.kt", "SettingsBackupGuard.kt", "PlaybackTracker.kt",
     "PersonalizationStore.kt", "PersonalizationPolicy.kt", "LocalSettingsTransfer.kt", "PersonalHome.kt", "HomeModes.kt", "ContentModel.kt",
+    "HomeLayoutSelection.kt", "DeskPins.kt",
 )]
 if args.repository:
     files.extend(source / name for name in ("ContentRepository.kt", "CatalogTransport.kt", "CatalogPayload.kt", "ContentRefreshState.kt", "OfflineSnapshotStore.kt"))

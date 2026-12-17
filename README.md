@@ -1,12 +1,20 @@
 # prettTV
 
-**A quieter home for Android TV.** Your apps, recent viewing and something new to watch, in three native layouts built for a remote.
+**A quieter home for Android TV.** Your apps, recent viewing and something new to watch, in four native layouts built for a remote.
 
-[**Download**](https://github.com/draco1738/prettTV/releases/latest) · [Install](#install-pretttv) · [Layouts](#three-layouts-one-home) · [User guide](docs/usage.md) · [Documentation](docs/README.md)
+[**Download**](https://github.com/draco1738/prettTV/releases/latest) · [Install](#install-pretttv) · [Layouts](#four-layouts-one-home) · [User guide](docs/usage.md) · [Documentation](docs/README.md)
 
 [![Release](https://img.shields.io/github/v/release/draco1738/prettTV?style=flat&color=adc1b6)](https://github.com/draco1738/prettTV/releases/latest) [![Build](https://github.com/draco1738/prettTV/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/draco1738/prettTV/actions/workflows/build.yml) [![License: MIT](https://img.shields.io/badge/code-MIT-adc1b6)](LICENSE)
 
-### 0.8.0 candidate · Personal Home
+### 0.9.0 candidate · After Hours
+
+**After Hours** opens on your latest eligible show or movie. Move up or down through five recent titles and the large picture changes with your selection. Press OK to resume or open the service. Your apps and the rest of your rows stay underneath.
+
+**Director’s Desk** puts three shortcuts under the picture. Hold OK on one to replace, move or widen it. To give the picture more room, choose **Settings → Home & apps → Director’s Desk → Expand After Hours**.
+
+Prefer the previous Home? Choose **Settings → Home & apps → Layout → C · Balanced**. The update selects After Hours once for the owner. Your next choice stays selected. [Remote guide](docs/usage.md#after-hours-and-directors-desk)
+
+### Personal Home
 
 Sharing streaming accounts? **Personal Home** can keep Continue watching focused on what you played on this TV. Hold OK on a title, open **More options → Whose title is this?** and choose **Mine** or **Not mine**. Turn on **Guest mode** when someone borrows the remote.
 
@@ -22,7 +30,7 @@ The OLED Programme Guide keeps its black tiles, single app row and compact contr
 
 **Development build.** The [published release](https://github.com/draco1738/prettTV/releases/latest) and screenshots below are older. Physical TV validation is pending.
 
-[Controls and limits](docs/usage.md#personal-home) · [Candidate checks](docs/validation.md#080-candidate) · [Performance tests](bench/macrobenchmark/README.md) · [Update channels](tools/update-channels.md)
+[Controls and limits](docs/usage.md#personal-home) · [Candidate checks](docs/validation.md#090-candidate) · [Performance tests](bench/macrobenchmark/README.md) · [Update channels](tools/update-channels.md)
 
 ![prettTV 0.6.3 in C Balanced: enlarged Discover portraits beside the resume feature, one app row and compact Continue watching cards.](docs/screenshots/C-balanced-0.6.3.png)
 
@@ -77,7 +85,7 @@ The optional [Remote buttons helper](docs/usage.md#remote-buttons) retains globa
 
 **New in 0.4.4:** optional **Home compatibility** keeps prettTV visible on TVs that give Google Home priority, while Google's package remains available for Gemini voice results. It observes stock Home window names only; it cannot filter keys or read screen content. Voice results and settings remain open, and the double-confirmed stock restore pauses the redirect. Enable it through **Settings → Support → Home compatibility settings** only when needed. [Voice setup and limits →](docs/browser-and-voice.md#preserve-pretttv-as-home)
 
-## Three layouts, one Home
+## Four layouts, one Home
 
 **New in 0.4.5:** the Bluetooth on/off quick switch sits at the far right of the top bar, after weather and time. Its OK/hold-OK actions are unchanged.
 
@@ -89,7 +97,8 @@ Switch through **prettTV Settings → Home & apps → Layout**. Apps, saved titl
 | :--- | :--- |
 | **A · Cinema** | A wide feature, followed by apps and content rows. |
 | **B · Quiet** | Apps first, followed by content rows. |
-| **C · Balanced** | A large resume feature beside three portrait picks, one app row and compact continuation cards. **Default.** |
+| **C · Balanced** | A large resume feature beside three portrait picks, one app row and compact continuation cards. |
+| **After Hours** | A title list beside the selected picture and three editable shortcuts. **Default in 0.9.0.** |
 
 <details>
 <summary><strong>A · Cinema</strong></summary>

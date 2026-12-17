@@ -4,7 +4,7 @@ param(
     [int]$Port=5037,
     [Parameter(Mandatory)][string]$FixtureApk,
     [ValidateRange(1,100)][int]$Cycles=50,
-    [ValidateSet('CINEMA','QUIET','BALANCED')][string]$Layout,
+    [ValidateSet('CINEMA','QUIET','BALANCED','DESK')][string]$Layout,
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 $ErrorActionPreference='Stop'

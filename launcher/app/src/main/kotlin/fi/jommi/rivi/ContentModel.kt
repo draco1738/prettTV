@@ -69,6 +69,18 @@ object ContentPolicy {
 }
 
 enum class HomeLayout(val label: String) {
-    CINEMA("A · Cinema"), QUIET("B · Quiet"), BALANCED("C · Balanced");
-    companion object { fun parse(value: String?) = entries.firstOrNull { it.name == value } ?: BALANCED }
+    CINEMA("A · Cinema"), QUIET("B · Quiet"), BALANCED("C · Balanced"), DESK("After Hours");
+
+    companion object {
+        /** Existing shortcuts use both single-letter and enum names. Unknown launch
+         * extras must not silently switch someone away from a saved layout. */
+        fun fromIntent(value:String?):HomeLayout?=when(value?.trim()?.uppercase(Locale.ROOT)) {
+            "A","CINEMA" -> CINEMA
+            "B","QUIET" -> QUIET
+            "C","BALANCED" -> BALANCED
+            "D","DESK","AFTER HOURS" -> DESK
+            else -> null
+        }
+        fun parse(value:String?):HomeLayout=fromIntent(value) ?: DESK
+    }
 }

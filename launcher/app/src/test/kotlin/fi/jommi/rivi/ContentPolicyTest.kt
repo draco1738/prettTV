@@ -58,8 +58,17 @@ class ContentPolicyTest {
         try { Locale.setDefault(Locale("tr","TR")); assertEquals(1,ContentPolicy.clean(listOf(show("INDIGO"),show("indigo"))).size) }
         finally { Locale.setDefault(old) }
     }
-    @Test fun unknownLayoutRestoresBalancedAndKnownLayoutsRoundTrip() {
-        assertEquals(HomeLayout.BALANCED,HomeLayout.parse("broken"))
+    @Test fun afterHoursIsDefaultAndLegacyLayoutNamesAndAliasesStayStable() {
+        assertEquals(listOf("CINEMA","QUIET","BALANCED","DESK"),HomeLayout.entries.map { it.name })
+        assertEquals("After Hours",HomeLayout.DESK.label)
+        assertEquals(HomeLayout.DESK,HomeLayout.parse(null))
+        assertEquals(HomeLayout.DESK,HomeLayout.parse("broken"))
+        assertNull(HomeLayout.fromIntent("broken"))
+        assertNull(HomeLayout.fromIntent(null))
+        assertEquals(HomeLayout.CINEMA,HomeLayout.fromIntent("a"))
+        assertEquals(HomeLayout.QUIET,HomeLayout.fromIntent(" B "))
+        assertEquals(HomeLayout.BALANCED,HomeLayout.fromIntent("c"))
+        assertEquals(HomeLayout.DESK,HomeLayout.fromIntent("After Hours"))
         for(layout in HomeLayout.entries)assertEquals(layout,HomeLayout.parse(layout.name))
     }
     @Test fun discoveryBiasDoesNotOverrideHeroChronology() {

@@ -4,7 +4,7 @@ param(
     [int]$Port=5037,
     [ValidateRange(1,50)][int]$Cycles=12,
     [ValidateRange(0,50)][int]$RestartCycles=9,
-    [ValidateSet('CINEMA','QUIET','BALANCED')][string]$Layout,
+    [ValidateSet('CINEMA','QUIET','BALANCED','DESK')][string]$Layout,
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 $ErrorActionPreference='Stop'
@@ -59,7 +59,7 @@ function Wait-Home([switch]$AtStart) {
         $focus=[regex]::Match($text,'prettTV focus=([^\r\n]+) visible=true').Groups[1].Value
         $layoutNow=[regex]::Match($text,'prettTV layout=(\w+)').Groups[1].Value
         if($Layout -and $layoutNow -and $layoutNow -ne $Layout){throw "Expected $Layout but Home reports $layoutNow. Select the layout before running this check."}
-        $anchor=if($layoutNow -eq 'QUIET'){$focus -like 'favorite-*'}else{$focus -eq 'feature'}
+        $anchor=if($layoutNow -eq 'QUIET'){$focus -like 'favorite-*'}elseif($layoutNow -eq 'DESK'){$focus -eq 'desk-list'}else{$focus -eq 'feature'}
         if($focus -and $focus -ne 'null' -and (-not $AtStart -or $anchor)){Assert-Home;return $state}
         Start-Sleep -Milliseconds 200
     } while([DateTime]::UtcNow -lt $deadline)

@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicReference
 /** Real parser/filesystem; fake preferences model commit's memory-before-disk behavior. */
 class SettingsBackupChecks {
     private fun stores()=linkedMapOf<String,MemoryPreferences>(
-        "home" to MemoryPreferences(linkedMapOf("layout" to "BALANCED","interfaceSize" to "STANDARD",
+        "home" to MemoryPreferences(linkedMapOf("layout" to "BALANCED",HomeLayoutSelection.APPLIED to true,"interfaceSize" to "STANDARD",
             "hiddenWatchingTitles" to setOf("hidden-title"),"hiddenTitleLabel:hidden-title" to "Hidden title")),
         "apps" to MemoryPreferences(linkedMapOf("fav" to "one,two","hidden" to setOf("three"))),
         "playback" to MemoryPreferences(linkedMapOf("known" to "[]","played:sample" to 123L)),
@@ -48,6 +48,81 @@ class SettingsBackupChecks {
         val invalid=root(stores).apply { getJSONObject("playback").getJSONObject("played:sample").put("type","string").put("value","123") }
         rejects { LocalSettingsTransfer.prepare(encoded(invalid),stores.keys,true) }
         assertEquals(0,editors(stores))
+    }
+
+    @Test fun newAndUpgradedOwnerHomesAdoptAfterHoursExactlyOnce()=fixture { _,_,_ ->
+        val generation=SettingsBackupGuard.generation
+        for(old in listOf(null,"CINEMA","QUIET","BALANCED","DESK")) {
+            val prefs=MemoryPreferences()
+            if(old!=null)prefs.values["layout"]=old
+            val hidden=setOf("private-title")
+            prefs.values["hiddenHeroTitles"]=hidden
+            prefs.values["hiddenWatchingTitles"]=hidden
+            prefs.values["focus"]="favorite-fixture"
+            prefs.values["historySource"]="THIS_TV_ONLY"
+            assertEquals(HomeLayout.DESK,HomeLayoutSelection.read(prefs,generation,migrate=true))
+            assertEquals("DESK",prefs.values["layout"])
+            assertEquals(true,prefs.values[HomeLayoutSelection.APPLIED])
+            assertEquals(1,prefs.editors)
+            assertEquals(HomeLayout.DESK,HomeLayoutSelection.read(prefs,generation,migrate=true))
+            assertEquals(1,prefs.editors)
+            for(choice in HomeLayout.entries) {
+                HomeLayoutSelection.select(prefs.edit(),choice).apply()
+                val count=prefs.editors
+                assertEquals(choice,HomeLayoutSelection.read(prefs,generation,migrate=true))
+                assertEquals(count,prefs.editors)
+            }
+            assertEquals(hidden,prefs.values["hiddenHeroTitles"])
+            assertEquals(hidden,prefs.values["hiddenWatchingTitles"])
+            assertEquals("favorite-fixture",prefs.values["focus"])
+            assertEquals("THIS_TV_ONLY",prefs.values["historySource"])
+        }
+    }
+
+    @Test fun guestSafeStaleAndSuspendedReadsDoNotConsumeTheOwnerMigration()=fixture { _,_,_ ->
+        val prefs=MemoryPreferences(linkedMapOf("layout" to "QUIET"))
+        val before=prefs.all
+        val generation=SettingsBackupGuard.generation
+        assertEquals(HomeLayout.QUIET,HomeLayoutSelection.read(prefs,generation,migrate=false))
+        assertEquals(HomeLayout.QUIET,HomeLayoutSelection.read(prefs,generation-1,migrate=true))
+        SettingsBackupGuard.exclusive(false,cancel()) {
+            assertEquals(HomeLayout.QUIET,HomeLayoutSelection.read(prefs,generation,migrate=true))
+        }
+        assertEquals(before,prefs.all);assertEquals(0,prefs.editors)
+        assertEquals(HomeLayout.DESK,HomeLayoutSelection.read(prefs,generation,migrate=true))
+        assertEquals(1,prefs.editors)
+    }
+
+    @Test fun restoringLegacyExplicitChoicesIsDifferentFromUpgradingInPlace()=fixture { _,stores,_ ->
+        val home=stores.getValue("home")
+        for(choice in HomeLayout.entries) {
+            home.values["layout"]=choice.name
+            home.values.remove(HomeLayoutSelection.APPLIED)
+            val exported=LocalSettingsTransfer.export(stores)
+            val plan=LocalSettingsTransfer.prepareSnapshot(exported)
+            assertFalse(home.contains(HomeLayoutSelection.APPLIED))
+            home.values.clear()
+            LocalSettingsTransfer.restore(plan,stores)
+            val edits=home.editors
+            assertEquals(choice,HomeLayoutSelection.read(home,SettingsBackupGuard.generation,migrate=true))
+            assertEquals(edits,home.editors)
+        }
+    }
+
+    @Test fun badLayoutMigrationFlagOrPinsFailBeforeAnyEditorIsOpened() {
+        val stores=stores()
+        val inputs=listOf(
+            "layout" to "unknown", HomeLayoutSelection.APPLIED to "true",
+            HomeLayoutSelection.PINS to "v1|1|2|https://example.test/||",
+            HomeLayoutSelection.PINS to "v1|0||shortcut:sports|shortcut:sports|",
+            HomeLayoutSelection.PINS to "v1|0|8|||", HomeLayoutSelection.PINS to "future"
+        )
+        for((key,value) in inputs) {
+            val invalid=root(stores)
+            invalid.getJSONObject("home").put(key,JSONObject().put("type","string").put("value",value))
+            rejects { LocalSettingsTransfer.prepareSnapshot(encoded(invalid)) }
+            assertEquals(0,editors(stores))
+        }
     }
 
     @Test fun subsetRestoreStillValidatesNonTargetStores() {

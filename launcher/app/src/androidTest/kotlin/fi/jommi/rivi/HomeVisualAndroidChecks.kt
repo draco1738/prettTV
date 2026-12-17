@@ -70,8 +70,16 @@ internal object HomeVisualAndroidChecks {
                 "visual.fixture","Fixture provider",position=60_000,duration=600_000,mediaType="series") }
             val base=HomeContent(watching=listOf(programs.first().copy(engagedAt=100)),suggestions=programs,
                 trending=programs.map { it.copy(id="trending:${it.id}",title="Trending ${it.title}") },snapshotAt=System.currentTimeMillis())
-            val syntheticApps=(0 until 12).map { i -> AppEntry("${context.packageName}/visual-fixture-$i",context.packageName,
-                "Fixture app $i",Intent().setComponent(ComponentName(context.packageName,"fi.jommi.rivi.NoSuchVisualFixture$i")),false,1) }
+            // Reverse the provider order so following insertion order instead of recency fails.
+            val queue=programs.take(5).mapIndexed { index,p ->
+                p.copy(engagedAt=100L-index,watchingSource=true,position=60_000L*(index+1))
+            }
+            val desk=base.copy(watching=queue.reversed())
+            val syntheticApps=(0 until 12).map { i ->
+                // Valid component syntax lets the pin editor resolve these deliberately absent apps.
+                val component=ComponentName(context.packageName,"fi.jommi.rivi.NoSuchVisualFixture$i")
+                AppEntry(component.flattenToString(),context.packageName,"Fixture app $i",Intent().setComponent(component),false,1)
+            }
             fun reset(value:HomeContent=base) {
                 main(instrumentation) {
                     set("discoverRotation",DiscoverRotation(candidateLimit=180))
@@ -486,7 +494,7 @@ internal object HomeVisualAndroidChecks {
                 }
                 reset()
             }
-            test("Title quick actions update Watchlist and preserve advanced controls across A B and C") {
+            test("Title quick actions update Watchlist and preserve advanced controls across all layouts") {
                 fun buttons(view:View):List<TextView> = if(view is android.widget.Button)listOf(view)
                     else if(view is ViewGroup)(0 until view.childCount).flatMap { buttons(view.getChildAt(it)) } else emptyList()
                 fun open(key:String):Dialog {
@@ -527,7 +535,7 @@ internal object HomeVisualAndroidChecks {
                 main(instrumentation) { call("onNewIntent",Intent().putExtra("layout",HomeLayout.BALANCED.name)) }
                 waitFor(instrumentation) { settled() };reset()
             }
-            test("Top navigation stays visible while scrolling and remote boundaries remain finite in A B and C") {
+            test("Top navigation stays visible while scrolling and remote boundaries remain finite across all layouts") {
                 for(layout in HomeLayout.entries) {
                     main(instrumentation) { call("onNewIntent",Intent().putExtra("layout",layout.name)) }
                     waitFor(instrumentation) { settled() }
@@ -792,7 +800,79 @@ internal object HomeVisualAndroidChecks {
                 main(instrumentation) { check(stores.getValue("playback").all==before) }
                 reset()
             }
-            test("Native A B C visual captures retain usable navigation at both interface and text sizes") {
+            test("After Hours keeps one queue focus stop, changes the hero and opens Director’s Desk without launching media") {
+                main(instrumentation) {
+                    set("content",desk)
+                    call("onNewIntent",Intent().putExtra("layout",HomeLayout.DESK.name))
+                }
+                waitFor(instrumentation) { settled() && activity.currentFocus?.tag=="desk-list" }
+                val list=main(instrumentation) { views().getValue("desk-list") }
+                fun selected(index:Int) {
+                    waitFor(instrumentation) {
+                        settled() && activity.currentFocus===list && visible(list) &&
+                            bound()["feature"]?.id==queue[index].id
+                    }
+                    main(instrumentation) {
+                        val label=list.contentDescription.toString()
+                        check(label.contains("${index+1} of 5") && label.contains(queue[index].title))
+                        check(views().getValue("feature").contentDescription.toString().contains(queue[index].title))
+                    }
+                }
+                fun move(code:Int,key:String) {
+                    instrumentation.sendKeyDownUpSync(code)
+                    waitFor(instrumentation) { settled() && activity.currentFocus?.tag==key && visible(activity.currentFocus!!) }
+                }
+                selected(0)
+                for(index in 1..4) {
+                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+                    selected(index)
+                }
+                val apps=main(instrumentation) { rowTags("your-apps") }
+                move(KeyEvent.KEYCODE_DPAD_DOWN,apps.first())
+                move(KeyEvent.KEYCODE_DPAD_UP,"desk-list")
+                selected(4)
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+                selected(3)
+                move(KeyEvent.KEYCODE_DPAD_RIGHT,"feature")
+                main(instrumentation) {
+                    check(bound()["feature"]?.id==queue[3].id)
+                    assertDeskOutline(views().getValue("feature"),field("scale") as Float)
+                }
+                move(KeyEvent.KEYCODE_DPAD_DOWN,"desk-pin-0")
+                move(KeyEvent.KEYCODE_DPAD_DOWN,apps[3])
+                move(KeyEvent.KEYCODE_DPAD_UP,"desk-pin-0")
+                for(index in 1..2)move(KeyEvent.KEYCODE_DPAD_RIGHT,"desk-pin-$index")
+                for(index in 1 downTo 0)move(KeyEvent.KEYCODE_DPAD_LEFT,"desk-pin-$index")
+                main(instrumentation) {
+                    val pin=views().getValue("desk-pin-0")
+                    assertDeskOutline(pin,field("scale") as Float)
+                    check(pin.performLongClick())
+                }
+                fun openDesk()=(field("settingsDialogs") as Collection<*>).filterIsInstance<android.app.AlertDialog>()
+                    .lastOrNull { it.isShowing && it.window?.decorView?.hasWindowFocus()==true }
+                waitFor(instrumentation) { openDesk()!=null }
+                main(instrumentation) {
+                    val dialog=checkNotNull(openDesk())
+                    val titles=ArrayList<View>()
+                    dialog.window!!.decorView.findViewsWithText(titles,"Director",View.FIND_VIEWS_WITH_TEXT)
+                    check(titles.filterIsInstance<TextView>().any { it.text.contains("Desk") })
+                    val choices=dialog.listView.adapter
+                    check((0 until choices.count).map { choices.getItem(it).toString() }
+                        .containsAll(listOf("Replace shortcut","Make this shortcut wider","Move right")))
+                }
+                move(KeyEvent.KEYCODE_BACK,"desk-pin-0")
+                main(instrumentation) {
+                    check(openDesk()==null && bound()["feature"]?.id==queue[3].id)
+                }
+                move(KeyEvent.KEYCODE_BACK,"desk-list")
+                selected(0)
+                main(instrumentation) {
+                    set("content",base)
+                    call("onNewIntent",Intent().putExtra("layout",HomeLayout.BALANCED.name))
+                }
+                waitFor(instrumentation) { settled() }
+            }
+            test("Native captures retain usable navigation across all layouts at both interface and text sizes") {
                 val originalConfiguration=main(instrumentation) { Configuration(activity.resources.configuration) }
                 val originalMetrics=main(instrumentation) { DisplayMetrics().apply { setTo(activity.resources.displayMetrics) } }
                 val output=File(checkNotNull(context.getExternalFilesDir(null)),"visual-review").apply { check(isDirectory || mkdirs()) }
@@ -808,7 +888,7 @@ internal object HomeVisualAndroidChecks {
                     } finally { screenshot.recycle() }
                 }
                 val navKeys=listOf("nav-home","nav-shows","nav-apps","nav-inputs","nav-search","nav-settings","nav-bluetooth")
-                var normalTextSize=0f
+                val normalTextSize=mutableMapOf<Pair<HomeInterfaceSize,HomeLayout>,Float>()
                 try {
                     for(size in HomeInterfaceSize.entries)for(fontScale in listOf(1f,1.3f))for(layout in HomeLayout.entries) {
                         main(instrumentation) {
@@ -818,7 +898,7 @@ internal object HomeVisualAndroidChecks {
                             @Suppress("DEPRECATION")
                             activity.resources.updateConfiguration(configuration,originalMetrics)
                             check(abs(activity.resources.configuration.fontScale-fontScale)<.001f)
-                            set("content",base)
+                            set("content",if(layout==HomeLayout.DESK)desk else base)
                             call("onNewIntent",Intent().putExtra("layout",layout.name))
                         }
                         waitFor(instrumentation) { settled() }
@@ -830,8 +910,10 @@ internal object HomeVisualAndroidChecks {
                             val bluetooth=views().getValue("nav-bluetooth") as TextView
                             val expectedIcon=(36*(field("scale") as Float)+.5f).toInt()
                             check(bluetooth.compoundDrawables[0]?.intrinsicWidth==expectedIcon) { "Bluetooth icon ignored Home interface size" }
-                            if(fontScale==1f)normalTextSize=label.textSize
-                            else check(abs(label.textSize-normalTextSize*fontScale)<.5f) { "Navigation ignored enlarged system text" }
+                            if(fontScale==1f)normalTextSize[size to layout]=label.textSize
+                            else check(abs(label.textSize-normalTextSize.getValue(size to layout)*fontScale)<.5f) {
+                                "$layout navigation ignored enlarged system text at $size"
+                            }
                             (field("firstCard") as View).also { root().scrollTo(0,0); check(it.requestFocusFromTouch()) }
                         }
                         focus("nav-home")
@@ -895,6 +977,19 @@ internal object HomeVisualAndroidChecks {
                         waitFor(instrumentation) { settled() && activity.currentFocus===first && visible(first) }
                         val suffix=(if(fontScale==1f)"100" else "130")+"-size-${size.name.lowercase()}"
                         capture("home-${layout.name.lowercase()}-font-$suffix")
+                        if(layout==HomeLayout.DESK) {
+                            main(instrumentation) {
+                                check(first===views()["desk-list"])
+                                assertDeskGeometry(views())
+                            }
+                            // At 130% text, item five is outside the initial four-slot window.
+                            repeat(4) { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
+                            waitFor(instrumentation) {
+                                settled() && activity.currentFocus===first && bound()["feature"]?.id==queue.last().id &&
+                                    first.contentDescription.toString().contains("5 of 5")
+                            }
+                            capture("home-desk-last-font-$suffix")
+                        }
                         if(layout==HomeLayout.BALANCED) {
                             val key="favorite-${syntheticApps.last().key}"
                             focus(key)
@@ -923,6 +1018,48 @@ internal object HomeVisualAndroidChecks {
             LocalSettingsTransfer.restore(savedSettings,stores)
             injectedArt.recycle()
         }
+    }
+
+    private fun assertDeskGeometry(views:Map<String,View>) {
+        fun frame(key:String):Rect {
+            val view=views.getValue(key)
+            val bounds=Rect()
+            check(view.isFocusable && view.getGlobalVisibleRect(bounds) &&
+                bounds.width()==view.width && bounds.height()==view.height) { "Clipped After Hours target $key" }
+            return bounds
+        }
+        val list=frame("desk-list")
+        val feature=frame("feature")
+        check(list.right<feature.left && feature.width()>list.width() && feature.width()>feature.height())
+        check(views.keys.none { it.startsWith("next-") }) { "Balanced targets leaked into After Hours" }
+        val pins=(0..2).map { index ->
+            val key="desk-pin-$index"
+            check(views.getValue(key).contentDescription.toString().startsWith("Shortcut ${index+1},"))
+            frame(key)
+        }
+        check(pins.all { it.top>feature.bottom && it.left>list.right }) { "Shortcut overlaps the queue or hero" }
+        check(pins.first().left==feature.left && pins.last().right==feature.right && abs(pins.first().bottom-list.bottom)<=2) {
+            "Pin strip no longer aligns with the hero and title list"
+        }
+        check(pins.zipWithNext().all { (a,b)->
+            a.right<b.left && a.top==b.top && a.bottom==b.bottom && abs(a.width()-b.width())<=2
+        }) { "Shortcut strip lost its gaps or alignment" }
+    }
+
+    /** Sample the top edge including the outside halo when the parent allows overflow. */
+    private fun assertDeskOutline(view:View,unit:Float) {
+        check(view.isFocused && view.isEnabled)
+        val pad=(12*unit).toInt().coerceAtLeast(4)
+        val sample=Bitmap.createBitmap(3,2*pad,Bitmap.Config.ARGB_8888)
+        try {
+            val canvas=android.graphics.Canvas(sample)
+            canvas.translate(1f-view.width/2f,pad.toFloat())
+            view.draw(canvas)
+            check((0 until sample.height).any { y ->
+                val color=sample.getPixel(1,y)
+                minOf(Color.alpha(color),Color.red(color),Color.green(color),Color.blue(color))>220
+            }) { "${view.tag} has no white focus outline" }
+        } finally { sample.recycle() }
     }
 
     /** Real Canvas output, not a text/glyph surrogate or source-string assertion. */
