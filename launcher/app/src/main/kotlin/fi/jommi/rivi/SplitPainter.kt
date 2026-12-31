@@ -28,6 +28,7 @@ internal class SplitPainter(context: Context, private val scale: Float, val kind
     private var w = 0f
     private var h = 0f
     private var details = SplitModel.details(null)
+    private var bound: Program? = null
     private var title = ""
     private var action = ""
     private var finish = ""
@@ -58,10 +59,14 @@ internal class SplitPainter(context: Context, private val scale: Float, val kind
     }
 
     fun bind(name: String, action: String, program: Program?, ends: String) {
+        if (program == bound && title == name && this.action == action && finish == ends) return
         title = name
         this.action = action
         finish = ends
-        details = SplitModel.details(program)
+        if (program != bound) {
+            bound = program
+            details = SplitModel.details(program)
+        }
         tint = if (program?.packageName?.contains("crunchyroll", true) == true) 0xffff8a46.toInt() else 0xffd4e6f5.toInt()
         prepare()
     }

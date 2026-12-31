@@ -33,6 +33,7 @@ internal class AfterHoursStage(
     private val rowScenes = controls?.rows.orEmpty().map { Scene(it, thumbnail = true) }
     private val scenes = (listOf(feature) + pins).map { Scene(it) } + rowScenes
     private var history = emptyList<Program>()
+    private val catalog = DeskCatalog()
     private var queueKeys = emptyList<String>()
     private var heading = ""
     private var index = 0
@@ -136,9 +137,10 @@ internal class AfterHoursStage(
              prefs: DeskPins, selection: String?, spoilers: Boolean) {
         if (config != prefs) { config = prefs; arrange() }
         protect = spoilers
-        history = AfterHoursModel.queue(home)
-        queueKeys = history.map(AfterHoursModel::key)
-        heading = if (AfterHoursModel.isDiscovery(home)) "Suggestions" else "Continue watching"
+        val listing = catalog.refresh(home, saved, installed)
+        history = listing.queue
+        queueKeys = listing.keys
+        heading = if (listing.discovery) "Suggestions" else "Continue watching"
         val old = if (controls != null) -1 else selection?.let(queueKeys::indexOf) ?: -1
         choose(old.coerceAtLeast(0), manual = old >= 0)
         controls?.let { split ->
@@ -156,17 +158,9 @@ internal class AfterHoursStage(
         }
 
         val choices = linkedMapOf<String, Destination>()
-        val blocked = home.hiddenHeroTitles + home.hiddenWatchingTitles
         val defaultKeys = mutableListOf<String>()
-        val seen = hashSetOf<Pair<String, String>>()
-        val extras = if (home.personalHome) emptyList() else home.suggestions + home.discover
-        for (p in home.visibleWatching + saved + extras) {
-            if (p.title.isBlank() || p.packageName !in installed || p.titleKey in blocked ||
-                !seen.add(p.packageName to p.titleKey)) continue
-            val key = AfterHoursModel.key(p)
-            choices[key] = Destination(p.title, show = p)
-            if (defaultKeys.isEmpty() && key !in queueKeys) defaultKeys.add(key)
-        }
+        for ((key, program) in listing.shows) choices[key] = Destination(program.title, show = program)
+        listing.automatic.firstOrNull()?.let(defaultKeys::add)
         if (hasSports) {
             choices[SPORTS] = Destination("Live sports", scene = 1)
             defaultKeys.add(SPORTS)
@@ -179,8 +173,8 @@ internal class AfterHoursStage(
             key
         }
         targets = choices
-        defaults = defaultKeys + applications + choices.keys
-        resolved = config.resolve(choices.keys, defaults)
+        defaults = defaultKeys + applications + listing.automatic.drop(1)
+        resolved = resolvePins()
         bindPins()
     }
 
@@ -251,7 +245,7 @@ internal class AfterHoursStage(
         if (disposed || !save(next)) return
         val expanding = next.expanded && !config.expanded
         config = next
-        resolved = next.resolve(targets.keys, defaults)
+        resolved = resolvePins()
         if (expanding) feature.requestFocusFromTouch()
         arrange()
         bindPins()
@@ -260,6 +254,8 @@ internal class AfterHoursStage(
     }
 
     private var defaults = emptyList<String>()
+
+    private fun resolvePins() = config.resolve(targets.keys, defaults) { targets[it]?.show?.titleKey }
 
     fun edit(i: Int? = null) {
         if (disposed) return
@@ -321,7 +317,7 @@ internal class AfterHoursStage(
     fun trim(all: Boolean, keep: Set<Bitmap> = emptySet()) = scenes.forEach {
         if (all || !it.shown()) it.trim(keep)
     }
-    fun discard() { disposed = true; trim(true) }
+    fun discard() { disposed = true; catalog.clear(); trim(true) }
 
     /** Invalidate callbacks when a fast D-pad move supersedes an in-flight decode. */
     private inner class Scene(private val tile: AfterHoursTile, private val thumbnail: Boolean = false) {

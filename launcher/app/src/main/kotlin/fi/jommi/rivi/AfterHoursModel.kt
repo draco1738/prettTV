@@ -9,14 +9,14 @@ internal object AfterHoursModel {
     private val spaces = Regex("""\s+""")
     private val episode = Regex("""\bS\d{1,4}\s*E\d{1,5}\b""", RegexOption.IGNORE_CASE)
     private val timeLeft = Regex("""(?:\d+ min|Less than a minute) left""", RegexOption.IGNORE_CASE)
-    private fun normalized(text: String) = text.trim().replace(spaces, " ").lowercase(Locale.ROOT)
+    private fun normalized(text: String) = normalizedTitle(text)
 
-    private class Selection(private val home: HomeContent) {
+    internal class Selection(private val home: HomeContent) {
         private val blocked = (home.hiddenHeroTitles + home.hiddenWatchingTitles).mapTo(hashSetOf(), ::normalized)
         private val allowSuggestions = !home.personalHome && home.viewingHistoryMode == ViewingHistoryMode.COMBINED
 
-        private fun visible(p: Program) = p.title.isNotBlank() && p.packageName.isNotBlank() &&
-            !p.liveSports && !p.id.startsWith("episode-alert:") && normalized(p.title) !in blocked
+        fun visible(p: Program) = p.titleKey.isNotEmpty() && p.packageName.isNotBlank() &&
+            !p.liveSports && !p.id.startsWith("episode-alert:") && p.titleKey !in blocked
 
         private fun recent(p: Program) = !p.catalog && visible(p) &&
             (p.watchingSource || p.engagedAt > 0 || p.resume)
@@ -31,7 +31,7 @@ internal object AfterHoursModel {
                 else -> home.suggestions.asSequence().filter(::visible)
             }
             // Keep the newest original destination, even when multiple apps publish one show.
-            return rows.distinctBy { normalized(it.title) }.take(LIMIT).toList()
+            return rows.distinctBy { it.titleKey }.take(LIMIT).toList()
         }
     }
 

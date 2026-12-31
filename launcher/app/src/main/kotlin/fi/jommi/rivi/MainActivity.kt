@@ -1334,30 +1334,56 @@ class MainActivity : Activity() {
             it.art==null && "${entry.key}:${it.isLibraryCard}" !in failedIcons && (it.getGlobalVisibleRect(rect) || (!it.isLibraryCard && entry.key in deskApps))
         } })loadAppArtwork(visibleOnly=true)
         val visibility=ArtworkVisibilityScan()
-        val shown=cardArt.filter { visibility.isVisible(it.card,rect) && rect.width()>px(20) && rect.height()>px(20) }.toSet()
-        // At most two near neighbours across the screen, in the user's current direction.
-        val neighbours=if(!artwork.canPrefetch())emptySet() else cardArt.asSequence().filter { it !in shown }.filter { item->
-            val scroll=item.card.parent?.parent as? HorizontalScrollView ?: return@filter false
-            if(!scroll.getGlobalVisibleRect(rect))return@filter false
-            val left=scroll.scrollX;val right=left+scroll.width
-            if(scrollDirection>0)item.card.left>=right && item.card.left<right+item.w+px(20)
-            else item.card.right<=left && item.card.right>left-item.w-px(20)
-        }.take(2).toSet()
-        for(item in cardArt.toList().sortedBy { if(it in shown)0 else 1 }) {
-            if(item in shown || item in neighbours) {
-                if(item in shown)item.ticket?.promote()
-                if((!item.loaded || item.card.art==null) && item.request.begin(SystemClock.uptimeMillis())) {
-                    item.ticket=artwork.load(item.url,item.w,item.h,prefetch=item !in shown) { bitmap ->
-                        // A replaced row/hero can still have a decoding request in flight.
-                        if(cardArt.none { it===item })return@load
-                        item.request.complete(bitmap!=null,SystemClock.uptimeMillis())
-                        if(bitmap!=null && visible && item.card.getGlobalVisibleRect(Rect())) { item.card.art=bitmap; item.loaded=true }
-                        if(bitmap==null && visible) { ui.removeCallbacks(retryArtwork); ui.postDelayed(retryArtwork,30_000) }
-                    }
+        val shown = ArrayList<CardArt>()
+        val neighbours = ArrayList<CardArt>(2)
+        val threshold = px(20)
+        for (item in cardArt) {
+            if (visibility.isVisible(item.card, rect) && rect.width() > threshold && rect.height() > threshold) {
+                shown.add(item)
+                continue
+            }
+            val scroll = item.card.parent?.parent as? HorizontalScrollView
+            if (neighbours.size < 2 && scroll != null && visibility.rowVisible(scroll)) {
+                val left = scroll.scrollX
+                val right = left + scroll.width
+                val near = if (scrollDirection > 0) item.card.left >= right && item.card.left < right + item.w + threshold
+                    else item.card.right <= left && item.card.right > left - item.w - threshold
+                if (near) {
+                    neighbours.add(item)
+                    continue
                 }
-            } else {
-                item.ticket?.cancel();item.ticket=null;item.request.cancel()
-                if(item.card.art!=null) { item.card.art=null; item.loaded=false }
+            }
+            item.releaseOffscreen()
+        }
+        // Free old jobs before admitting new ones. Recheck the prefetch budget after visible requests.
+        for (item in shown) requestArtwork(item, prefetch = false)
+        for (item in neighbours) {
+            if (artwork.canPrefetch()) requestArtwork(item, prefetch = true) else item.releaseOffscreen()
+        }
+    }
+
+    private fun CardArt.releaseOffscreen() {
+        ticket?.cancel()
+        ticket = null
+        request.cancel()
+        if (card.art != null) card.art = null
+        loaded = false
+    }
+
+    private fun requestArtwork(item: CardArt, prefetch: Boolean) {
+        if (!prefetch) item.ticket?.promote()
+        if ((item.loaded && item.card.art != null) || !item.request.begin(SystemClock.uptimeMillis())) return
+        item.ticket = artwork.load(item.url, item.w, item.h, prefetch) { bitmap ->
+            // A replaced row/hero can still have a decoding request in flight.
+            if (item !in cardArt) return@load
+            item.request.complete(bitmap != null, SystemClock.uptimeMillis())
+            if (bitmap != null && visible && item.card.getGlobalVisibleRect(Rect())) {
+                item.card.art = bitmap
+                item.loaded = true
+            }
+            if (bitmap == null && visible) {
+                ui.removeCallbacks(retryArtwork)
+                ui.postDelayed(retryArtwork, 30_000)
             }
         }
     }
@@ -2270,13 +2296,14 @@ internal class ArtworkVisibilityScan {
     private val rows=java.util.IdentityHashMap<HorizontalScrollView,Boolean>()
     private val rowBounds=Rect()
 
+    fun rowVisible(row:HorizontalScrollView):Boolean =
+        rows[row] ?: row.getGlobalVisibleRect(rowBounds).also { rows[row]=it }
+
     fun isVisible(card:View,bounds:Rect):Boolean {
         var parent=card.parent
         while(parent is View) {
             if(parent is HorizontalScrollView && parent.clipChildren && parent.clipToPadding) {
-                val row=parent
-                val visible=rows[row] ?: row.getGlobalVisibleRect(rowBounds).also { rows[row]=it }
-                if(!visible) { bounds.setEmpty(); return false }
+                if(!rowVisible(parent)) { bounds.setEmpty(); return false }
                 break
             }
             parent=parent.parent

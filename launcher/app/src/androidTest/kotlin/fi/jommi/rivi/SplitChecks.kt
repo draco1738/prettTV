@@ -57,6 +57,11 @@ internal object SplitChecks {
                             check(rows.last().nextFocusDownId == stage.pins.first().id)
                             check(apps.last().nextFocusUpId == stage.pins.last().id)
                             check(controls.watch.right < feature.right && controls.watch.bottom < feature.bottom)
+                            stage.rememberApp(apps.first())
+                            check(stage.pins.first().nextFocusDownId == apps.first().id)
+                            layout(list.map { it.copy(position = it.position + 1) })
+                            check(stage.pins.first().nextFocusDownId == apps.first().id)
+                            layout(list)
                             feature.performClick()
                             check(played == list.first())
                             for ((i,row) in rows.withIndex()) {

@@ -231,10 +231,49 @@ class PresentationArtworkChecks {
         // Measure the transport wait, not the later cache fsync/platform cleanup.
         assertTrue("Blocked header exceeded the test deadline allowance",headerNanos.get()<1_000_000_000L)
     }
+    @Test fun oneWritePerChangedBatchAndNoWritesOnCacheHits() {
+        val f = file()
+        var writes = 0
+        var requests = 0
+        val rows = (1..6).map { p("Example $it", "p$it") }
+        val subject = PresentationArtworkResolver(f, fetch = { _, _ -> requests++; "[]" },
+            paceMillis = 0, writeCache = { path, bytes, max ->
+                writes++
+                AtomicPrivateFile.write(path, bytes, max)
+            })
+        subject.enrich(rows, null, now, true, { true })
+        assertEquals(6, requests)
+        assertEquals(1, writes)
+        subject.enrich(rows, null, now + 1, true, { true })
+        assertEquals(6, requests)
+        assertEquals(1, writes)
+        val reloaded = resolver(f) { _, _ -> requests++; "[]" }
+        reloaded.enrich(rows, null, now + 2, true, { true })
+        assertEquals(6, requests)
+    }
+
+    @Test fun failedWriteCanRetryWithoutRepeatingTheNetworkRequest() {
+        val f = file()
+        var writes = 0
+        var requests = 0
+        val subject = PresentationArtworkResolver(f, fetch = { _, _ -> requests++; "[]" },
+            paceMillis = 0, writeCache = { path, bytes, max ->
+                writes++
+                if (writes == 1) throw IOException("Simulated disk failure")
+                AtomicPrivateFile.write(path, bytes, max)
+            })
+        repeat(3) { subject.enrich(listOf(p()), null, now + it, true, { true }) }
+        assertEquals(1, requests)
+        assertEquals(2, writes)
+        assertTrue(f.isFile)
+    }
+
     @Test fun cacheEvictsOldestAndRejectsFutureOrOversizedFiles() {
         val f=file()
         val r=resolver(f) { _,_ -> "[]" }
-        for(i in 1..100)r.enrich(listOf(p("Example $i","p$i")),null,now+i,true,{true})
+        for (batch in (1..100).chunked(BalancedArtworkPolicy.CANDIDATE_LIMIT)) {
+            r.enrich(batch.map { p("Example $it", "p$it") }, null, now + batch.last(), true, { true })
+        }
         java.io.DataInputStream(f.inputStream()).use { input ->
             input.readInt(); input.readInt(); input.readLong(); assertEquals(96,input.readInt())
         }

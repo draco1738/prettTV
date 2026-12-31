@@ -2,6 +2,9 @@ package fi.jommi.rivi
 
 import java.util.Locale
 
+private val titleSpaces = Regex("""\s+""")
+internal fun normalizedTitle(value: String) = value.trim().replace(titleSpaces, " ").lowercase(Locale.ROOT)
+
 /** A published program or a general catalog suggestion; never invented viewing history. */
 data class Program(
     val id: String, val title: String, val detail: String, val art: String,
@@ -16,7 +19,7 @@ data class Program(
     val releaseYear:Int=0,val imdbId:String="",
     val posterArt:String="",
 ) {
-    val titleKey: String get() = title.trim().replace(Regex("\\s+")," ").lowercase(Locale.ROOT)
+    val titleKey: String = normalizedTitle(title)
     val progress: Float get() = if (duration > 0) (position.toDouble() / duration).coerceIn(0.0, 1.0).toFloat() else 0f
     val resume: Boolean get() = !catalog && position > 0 && duration > position
 }

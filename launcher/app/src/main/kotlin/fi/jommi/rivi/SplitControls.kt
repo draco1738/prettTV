@@ -31,6 +31,8 @@ internal class SplitControls(
     private var history = emptyList<Program>()
     private var navId = View.NO_ID
     private var lastRow = 0
+    private data class Routes(val count: Int, val expanded: Boolean, val wide: Int?)
+    private var routes: Routes? = null
 
     private fun px(n: Int) = (scale*n).roundToInt()
     private fun at(x: Int, y: Int, width: Int, height: Int) =
@@ -53,11 +55,12 @@ internal class SplitControls(
 
     fun bind(items: List<Program>, label: String, saved: Boolean) {
         history = items
-        heading.text = when (items.size) {
+        val text = when (items.size) {
             0 -> "Open an app to get started"
             1 -> "No other titles yet"
             else -> label
         }
+        if (heading.text != text) heading.text = text
         val lostFocus = (watch.isFocused && items.isEmpty()) ||
             rows.withIndex().any { (i, row) -> row.isFocused && i+1 >= items.size }
         if (lostFocus) feature.requestFocus()
@@ -66,12 +69,19 @@ internal class SplitControls(
         rows.forEachIndexed { i, row -> row.visibility = if (i+1 < items.size) View.VISIBLE else View.GONE }
     }
 
-    fun connect(nav: View) { navId = nav.id }
+    fun connect(nav: View) {
+        navId = nav.id
+        routes = null // The app row may have been rebuilt, even when the item count is unchanged.
+    }
 
     fun arrange(config: DeskPins, apps: List<View>) {
         val full = config.expanded
-        watch.layoutParams = at(1668, if (full) 636 else 458, 63, 63)
+        val next = Routes(history.size, full, config.wide)
+        // A metadata refresh must not overwrite the last app remembered by a shortcut.
+        if (routes == next) return
+        if (routes?.expanded != full) watch.layoutParams = at(1668, if (full) 636 else 458, 63, 63)
         if (apps.isEmpty()) return
+        routes = next
         val visible = rows.take((history.size - 1).coerceAtLeast(0))
         lastRow = lastRow.coerceAtMost(visible.lastIndex.coerceAtLeast(0))
         val bottom = if (full) apps.first() else pins.first()

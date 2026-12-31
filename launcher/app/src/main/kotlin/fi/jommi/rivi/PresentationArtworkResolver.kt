@@ -19,10 +19,12 @@ import java.util.concurrent.TimeUnit
 internal class PresentationArtworkResolver(private val file:File,
     private val fetch:((String,Int)->String)?=null,private val paceMillis:Long=600,
     private val nanoTime:()->Long=System::nanoTime,private val batchMillis:Long=BATCH_MILLIS,
+    private val writeCache:(File,ByteArray,Long)->Unit=AtomicPrivateFile::write,
     private val openConnection:(URL)->HttpURLConnection={ it.openConnection() as HttpURLConnection }) {
     private data class Entry(val checkedAt:Long,val ttl:Long,val artwork:PresentationArtwork)
     private val entries=linkedMapOf<String,Entry>()
     private var loaded=false
+    private var dirty=false
     private var retryAfter=0L
     private var lastRequestNanos:Long?=null
     @Volatile private var cancellation=0
@@ -67,7 +69,9 @@ internal class PresentationArtworkResolver(private val file:File,
                 }
             }
         } catch(_:CancellationException) { /* Generation, lifecycle or bounded work budget ended. */ }
-        if(budget.current())save(now)
+        // Publish each match to Home immediately, but sync the optional cache only once.
+        // A refresh satisfied by existing entries must not rewrite the same file.
+        if(dirty && budget.current())save(now)
         return if(budget.current())result else emptyMap()
     }
 
@@ -95,7 +99,8 @@ internal class PresentationArtworkResolver(private val file:File,
 
     private fun remember(key:String,entry:Entry,now:Long) {
         entries.remove(key); entries[key]=entry
-        trim(now); save(now)
+        trim(now)
+        dirty=true
     }
 
     private fun request(initial:String,budget:Budget):String {
@@ -145,7 +150,7 @@ internal class PresentationArtworkResolver(private val file:File,
                         }
                     }
                     429 -> {
-                        retryAfter=budget.wallNow+ERROR_TTL; budget.stopRequests()
+                        retryAfter=budget.wallNow+ERROR_TTL; dirty=true; budget.stopRequests()
                         throw IOException("Artwork metadata rate limited")
                     }
                     else -> throw IOException("Artwork metadata HTTP $status")
@@ -209,7 +214,8 @@ internal class PresentationArtworkResolver(private val file:File,
                     }
                 }; buffer.toByteArray()
             }
-            AtomicPrivateFile.write(file,bytes,CACHE_BYTES)
+            writeCache(file,bytes,CACHE_BYTES)
+            dirty=false
         } catch(_:Exception) { /* Optional presentation hints never block Home or overwrite history. */ }
     }
     companion object {

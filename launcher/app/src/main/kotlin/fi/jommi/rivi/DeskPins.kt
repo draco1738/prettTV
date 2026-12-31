@@ -45,16 +45,20 @@ internal data class DeskPins(
         return copy(slots = next, wide = when (wide) { a -> b; b -> a; else -> wide })
     }
 
-    fun resolve(available: Set<String>, defaults: List<String>): List<String?> {
+    fun resolve(
+        available: Set<String>, defaults: List<String>, titleOf: (String) -> String? = { null },
+    ): List<String?> {
         // Reserve every available explicit choice first, even those at the far right.
         val result = normalized(slots).map { it?.takeIf(available::contains) }.toMutableList()
         val used = result.filterNotNull().toMutableSet()
+        // Two explicit provider pins are intentional. Automatic slots must not repeat either show.
+        val titles = used.mapNotNullTo(hashSetOf(), titleOf)
         val candidates = defaults.iterator()
         for (index in INDICES) {
             if (result[index] != null) continue
             while (candidates.hasNext()) {
                 val key = candidates.next()
-                if (key in available && valid(key) && used.add(key)) {
+                if (key in available && valid(key) && used.add(key) && titleOf(key)?.let(titles::add) != false) {
                     result[index] = key
                     break
                 }
