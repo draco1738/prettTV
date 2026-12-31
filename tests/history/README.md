@@ -22,7 +22,7 @@ python tests/history/run_checks.py --repository --negative-control hero-fallback
 python tests/history/run_checks.py --repository --negative-control provider-source --label verified-negative-provider
 ```
 
-Negative controls are expected to exit 1. They alter only isolated E: source copies, never the shared worktree. Each run recompiles its source list, writes compiler/JUnit logs and source/dependency hashes under `E:/Development/tcl-tv-tools/snapshots/home-control-2026-11-11/history/<label>`. The harness uses the cached Kotlin compiler, JDK, Android API jar, JUnit and pinned JSON-java; unchanged dependencies come from the sibling checkout's existing classes. It never installs or downloads dependencies.
+Negative controls are expected to exit 1. They alter only isolated E: source copies, never the shared worktree. Each run recompiles its source list, writes compiler/JUnit logs and source/dependency hashes under `E:/Development/tcl-tv-tools/snapshots/home-control-2026-11-11/history/<label>`. The harness uses the cached Kotlin compiler, JDK, Android API jar, JUnit and pinned JSON-java; first run `:app:testReleaseUnitTest` in this checkout to build its dependency classes. It never installs or downloads dependencies.
 
 ## Actual verification
 

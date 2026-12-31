@@ -38,28 +38,28 @@ java = str(TOOLS / "jdk/jdk-17.0.20.1+1/bin/java.exe")
 main = ROOT / "launcher/app/src/main/kotlin/fi/jommi/rivi"
 test = ROOT / "launcher/app/src/test/kotlin/fi/jommi/rivi"
 mode = sys.argv[1] if len(sys.argv) > 1 else "unit"
+if mode not in ("unit", "compile"):
+    raise RuntimeError("Mode must be unit or compile")
 classes = OUT / mode
 classes.mkdir(exist_ok=True)
 classpath = [stdlib, annotations, android, junit, hamcrest]
 if mode == "unit":
     sources = [main / "HomeInterfaceSize.kt", test / "AppReadabilitySizingTest.kt"]
     if (main / "AppReadability.kt").exists():
-        sources.append(main / "AppReadability.kt")
-elif mode == "compile":
+        sources.extend([main / "AppReadability.kt", main / "PrettTvColors.kt"])
+else:
     sources = sorted(main.glob("*.kt"))
-    # Real AGP-produced resource/BuildConfig outputs from the parent's build, read only.
-    parent = TOOLS / "luma-tv/launcher/app/build"
+    # Real AGP-produced resource/BuildConfig outputs from this checkout, read only.
+    parent = ROOT / "launcher/app/build"
     r = parent / "intermediates/compile_and_runtime_not_namespaced_r_class_jar/release/processReleaseResources/R.jar"
     if not r.exists():
-        raise RuntimeError("Parent's generated R.jar is required for source compilation")
+        raise RuntimeError("Build :app:processReleaseResources in this checkout first")
     classpath.append(str(r))
     # This app does not reference BuildConfig; include it only if AGP generated it.
     sources += list(parent.glob("generated/source/buildConfig/release/**/BuildConfig.java"))
     native = ROOT / "launcher/app/src/androidTest/kotlin/fi/jommi/rivi/AppReadabilitySizingAndroidChecks.kt"
     if native.exists():
         sources += [native, ROOT / "launcher/app/src/stability/kotlin/fi/jommi/rivi/CardFocusTestActivity.kt"]
-else:
-    raise RuntimeError("Mode must be unit or compile")
 
 args = ["-no-stdlib", "-no-reflect", "-jvm-target", "17", "-classpath", ";".join(classpath),
         "-d", str(classes), *map(str, sources)]

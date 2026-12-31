@@ -21,17 +21,17 @@ Series matching uses valid supplied IDs when present; otherwise it requires one 
 
 Separate atomic cache: 96 entries / 500 KB, 7-day positives, 1-day misses, 1-hour transport/parser failures and global 429 backoff. Keys hash complete matching evidence, not just a mutable provider row ID. URLs and attribution are stored, not progress, launch URIs, history or raw metadata responses. The existing image loader owns image-byte caching.
 
-## Run without a project build
+## Run the scoped checks
 
-From the repository root on the existing E: toolchain:
+Run `:app:testReleaseUnitTest` under `launcher` first. Then run this from the repository root with the cached E: toolchain.
 
 ```sh
 python tests/artwork/run_checks.py
 ```
 
-This invokes cached Kotlin 2.1.0 and JUnit jars directly, compiling only the two owned existing sources, three new implementation files and the checks. Unchanged dependencies come from the already-built release compile jar. No Gradle, signing, APK generation, device operation or installed-app call occurs. A SHA-256-pinned JSON-java 20240303 jar is downloaded into the E: evidence directory for the desktop JVM parser checks only; Android itself supplies `org.json` in production. If existing compile dependencies are absent, the harness fails rather than running a build.
+The script uses this checkout’s compiled release classes and the cached Kotlin compiler, JUnit and checksum-verified JSON-java dependency. Missing dependencies stop the check before execution.
 
-Checks cover presentation-only behavior, exact title/type/year and ID boundaries, remakes/fuzzy matches, malformed/truncated parsing, poster/background categories and dimensions, URL allowlists, selection/feedback/candidate bounds, request/elapsed/response budgets, cancellation, positive/negative reload and TTLs, cache corruption/eviction, and provider-ID reuse. Test logs are under `../snapshots/balanced-artwork-2026-11-05/checks/`.
+Checks cover presentation-only behavior, exact title/type/year and ID boundaries, remakes/fuzzy matches, malformed/truncated parsing, poster/background categories and dimensions, URL allowlists, selection/feedback/candidate bounds, request/elapsed/response budgets, cancellation, positive/negative reload and TTLs, cache corruption/eviction, and provider-ID reuse. Test logs are under `launcher/app/build/artwork-verification/`.
 
 Optional replay of separately fetched **public** API evidence (not device history):
 
@@ -39,4 +39,4 @@ Optional replay of separately fetched **public** API evidence (not device histor
 python tests/artwork/run_checks.py --evidence
 ```
 
-This requires the local `public-artwork-evidence.json`, `search-*.json` and `images-*.json` files in that evidence directory. It runs the production parser without network requests; no illustrative show list or asset is bundled in the APK. The evidence probe verified real portraits for What We Do in the Shadows, Stick and Game of Thrones visible in the supplied native screenshot. The Morning Show had several exact namesakes and was correctly refused without a year/ID. These public metadata/image checks alone are **not** proof that three eligible discovery cards match on the installed device. The subsequent signed 0.6.1 installation independently reported genuine 2:3 images for Nocturne, Frieren: Beyond Journey's End and Slow Horses through `--artwork-diagnostics`; provider types and exact metadata, not assumptions from a screenshot title, determine eligibility.
+This requires the local `public-artwork-evidence.json`, `search-*.json` and `images-*.json` files in `E:/Development/tcl-tv-tools/snapshots/balanced-artwork-2026-11-05/`. The script copies these fixtures into the build directory before replay. It runs the production parser without network requests; no illustrative show list or asset is bundled in the APK. The evidence probe verified real portraits for What We Do in the Shadows, Stick and Game of Thrones visible in the supplied native screenshot. The Morning Show had several exact namesakes and was correctly refused without a year/ID. These public metadata/image checks alone are **not** proof that three eligible discovery cards match on the installed device. The subsequent signed 0.6.1 installation independently reported genuine 2:3 images for Nocturne, Frieren: Beyond Journey's End and Slow Horses through `--artwork-diagnostics`; provider types and exact metadata, not assumptions from a screenshot title, determine eligibility.

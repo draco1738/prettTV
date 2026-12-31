@@ -1,6 +1,6 @@
 # App-local readability checks
 
-`python tests/sizing/verify_readability.py` runs five pure JVM dimension tests with cached E: tools. `compile` mode is an optional scoped source/API compile using the sibling checkout's generated R.jar read-only; a complete Gradle build is stronger integration evidence.
+`python tests/sizing/verify_readability.py` runs five pure JVM dimension tests with cached E: tools. `compile` mode is an optional scoped source/API compile using this checkout's generated R.jar from `:app:processReleaseResources`; a complete Gradle build is stronger integration evidence.
 
 `AppReadabilitySizingAndroidChecks.run(this, ::test)` adds nine authored native checks. It is registered in the full stability runner and `readabilityOnly=true` selection. They cover Standard/invalid defaults, independent system font scale, idempotence, custom dialog exclusions, recycled multi-choice and single-choice state, utility Views, Inputs/app actions, session Undo focus and Search behavior. Compiling this suite does not execute it.
 

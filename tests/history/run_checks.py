@@ -3,7 +3,7 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
+import tempfile
 import subprocess
 from pathlib import Path
 
@@ -13,6 +13,8 @@ parser.add_argument("--repository", action="store_true", help="Also compile Cont
 parser.add_argument("--negative-control", choices=("hero-fallback", "provider-source", "match-metadata", "observed-metadata", "session-duration"),
                     help="Mutate an isolated source copy; the JUnit run MUST fail")
 args = parser.parse_args()
+if not args.label.replace("-", "").replace("_", "").isalnum():
+    parser.error("label must be alphanumeric with dashes/underscores")
 repo = Path(__file__).resolve().parents[2]
 tools = Path("E:/Development/tcl-tv-tools")
 out = tools / "snapshots/home-control-2026-11-11/history" / args.label
@@ -35,8 +37,9 @@ compiler = [jar(pattern) for pattern in (
 )]
 java = tools / "jdk/jdk-17.0.20.1+1/bin/java.exe"
 android = tools / "android-sdk/platforms/android-34/android.jar"
-existing = tools / "luma-tv/launcher/app/build/intermediates/runtime_app_classes_jar/release/bundleReleaseClassesToRuntimeJar/classes.jar"
-assert existing.is_file(), "Existing unchanged dependency classes required"
+existing = repo / "launcher/app/build/intermediates/runtime_app_classes_jar/release/bundleReleaseClassesToRuntimeJar/classes.jar"
+if not existing.is_file():
+    raise RuntimeError("Build :app:testReleaseUnitTest in this checkout first")
 json_jar = jar("json-20240303.jar")
 assert hashlib.sha256(json_jar.read_bytes()).hexdigest() == "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"
 classpath = [jar("kotlin-stdlib-2.1.0.jar"), jar("annotations-13.0.jar"),
@@ -76,10 +79,8 @@ files.extend(repo / "launcher/app/src/test/kotlin/fi/jommi/rivi" / (name + ".kt"
     "unchanged_dependency_sha256": hashlib.sha256(existing.read_bytes()).hexdigest(),
     "negative_control": args.negative_control,
 }, indent=2), encoding="utf-8")
-classes = out / "classes"
-if classes.exists():
-    shutil.rmtree(classes)
-classes.mkdir()
+# Each run starts clean without deleting a previous run's validator classes.
+classes = Path(tempfile.mkdtemp(prefix="classes-", dir=out))
 env = os.environ.copy()
 env.update(TEMP=str(out), TMP=str(out), TMPDIR=str(out), PYTHONDONTWRITEBYTECODE="1")
 

@@ -3,7 +3,39 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
+  offline-checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            installer: bash
+          - os: windows-2022
+            installer: pwsh
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify installer decisions against simulated ADB
+        env:
+          PRETTTV_TEST_SHELL: ${{ matrix.installer }}
+          PYTHONUTF8: '1'
+        run: python -I -B tests/distribution/test_installers.py
+      - name: Exercise release checks, restore scenarios and benchmark comparisons
+        if: runner.os == 'Linux'
+        run: |
+          python -I -B tests/distribution/test_release_gate.py
+          bash tests/restore/run.sh
+          python -B bench/macrobenchmark/test_compare.py
+      - name: Exercise diagnostic parsers with offline fixtures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/harness-diagnostics.ps1
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

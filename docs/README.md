@@ -29,6 +29,7 @@ The [0.7.0 candidate](validation.md#070-candidate) adds [browser recovery, local
 | [Development](development.md) | Build requirements, commands, signing and CI. |
 | [Stability testing](stability-testing.md) | Repeatable fault, navigation, lifecycle and scrolling checks. |
 | [Validation history](validation.md) | Results and limitations recorded for each prettTV release. |
+| [December code audit](code-audit-2026-12.md) | Split navigation, artwork and backup fixes, test results and the next five upgrades. |
 | [November software review](software-review-2026-11.md) | Concrete repairs and prioritized next improvements. |
 | [Lightweight UI research](lightweight-ui-research-2026-11.md) | Source-backed lessons from other launchers and media interfaces, with proposed performance experiments for prettTV. |
 | [A lighter Home](lightweight-home.md) | Visible-first artwork, windowed shelves, background memory release and the optional Quiet focus effect. |

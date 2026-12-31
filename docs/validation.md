@@ -4,6 +4,8 @@
 
 ## 0.10.0 candidate
 
+The [December follow-up audit](code-audit-2026-12.md) covers subsequent local changes to navigation, artwork and settings export. Its 821 passing JVM tests and one skip are separate from the earlier device results below.
+
 **After Hours · Split, version code 44.** Local release, stability and instrumentation builds succeeded. The release suite passed 809 tests on Windows with one symbolic-link test skipped. Android lint reported 29 warnings and no errors. The signing certificate and requested permissions matched 0.9.2.
 
 Two isolated Android tests passed on the TCL. They rendered detached native views at 1920 and 1280 widths, including enlarged type. The checks covered queue ordering and geometry, click and long-press callbacks, Watchlist state, shortcut icons, expanded and empty states, focus destinations and artwork trimming. The fixtures used synthetic data and did not launch media or send remote input. Physical remote behavior and provider playback need separate checks.
