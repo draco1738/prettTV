@@ -201,7 +201,13 @@ internal class AfterHoursTile(context: Context, private val scale: Float, privat
     override fun onDraw(canvas: Canvas) {
         if (bounds.isEmpty) return
         if (panorama && hero) {
-            if (finish.isNotEmpty()) canvas.drawText(finish, labelX, labelY + caption.ascent() - px(9f), finishPaint)
+            if (finish.isNotEmpty()) {
+                if (visibleTitle.isEmpty() && !pill.isEmpty) {
+                    val x = pill.left - px(28f) - finishPaint.measureText(finish)
+                    val y = pill.centerY() - (finishPaint.ascent() + finishPaint.descent()) * .5f
+                    canvas.drawText(finish, x, y, finishPaint)
+                } else canvas.drawText(finish, labelX, labelY + caption.ascent() - px(9f), finishPaint)
+            }
             canvas.drawText(visibleTitle, labelX, labelY, caption)
             if (!pill.isEmpty) drawAction(canvas)
             return
@@ -210,6 +216,7 @@ internal class AfterHoursTile(context: Context, private val scale: Float, privat
         canvas.clipPath(clip)
         canvas.drawColor(0xFF0B0B0D.toInt())
         val art = frameFor(canvas)
+        val appPin = panorama && art == null && mark != null
         if (art != null && art.width >= art.height) {
             sourceRect(art, sceneRect)
             val ratio = maxOf(width.toFloat() / sceneRect.width(), height.toFloat() / sceneRect.height()) * depth
@@ -222,7 +229,7 @@ internal class AfterHoursTile(context: Context, private val scale: Float, privat
             destination.set(x, y, x + w, y + h)
             canvas.drawBitmap(art, sceneRect, destination, imagePaint)
         } else {
-            canvas.drawRect(bounds, backgroundPaint)
+            if (appPin) canvas.drawColor(Color.BLACK) else canvas.drawRect(bounds, backgroundPaint)
             // Fit portrait posters and app marks without slicing off lettering or faces.
             val logo = art ?: mark.usableOn(canvas)
             if (logo != null) {
@@ -237,8 +244,10 @@ internal class AfterHoursTile(context: Context, private val scale: Float, privat
                 canvas.drawBitmap(logo, null, destination, imagePaint)
             }
         }
-        canvas.drawRect(bounds, shade)
-        if (!hero) canvas.drawRect(bounds, sideShade)
+        if (!appPin) {
+            canvas.drawRect(bounds, shade)
+            if (!hero) canvas.drawRect(bounds, sideShade)
+        }
         canvas.drawText(visibleTitle, labelX, labelY, caption)
         val number = badge
         if (panorama) {

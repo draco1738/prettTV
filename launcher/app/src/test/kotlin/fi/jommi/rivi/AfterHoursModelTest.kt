@@ -18,11 +18,21 @@ class AfterHoursModelTest {
         val show = first.copy(detail = "Stream · S1 E2 · Return · 9 min left")
         assertEquals("S1 E2", AfterHoursModel.episodeLabel(show))
         assertEquals("Return", AfterHoursModel.panoramaCaption(show, false))
-        assertEquals("S1 E2", AfterHoursModel.panoramaCaption(show.copy(position = 0), true))
-        assertEquals("S1 E2", AfterHoursModel.panoramaCaption(first, false))
+        assertEquals("", AfterHoursModel.panoramaCaption(show.copy(position = 0), true))
+        assertEquals("", AfterHoursModel.panoramaCaption(first, false))
         assertEquals("", AfterHoursModel.episodeLabel(show.copy(mediaType = "movie")))
         assertEquals("", AfterHoursModel.episodeLabel(show.copy(detail = "Stream · Spoiler in S1 E2")))
         assertEquals("S1 E2 · Return", AfterHoursModel.caption(show, false))
+    }
+
+    @Test fun panoramaDoesNotRepeatQueueFieldsWhenTheServiceOmitsAnEpisodeName() {
+        val row = first.copy(detail = "Stream · S1E2 · 9 min left")
+        assertEquals("S1 E2", AfterHoursModel.episodeLabel(row))
+        assertEquals("", AfterHoursModel.panoramaCaption(row, false))
+        assertEquals("", AfterHoursModel.panoramaCaption(row.copy(detail = "Stream"), false))
+        val movie = row.copy(detail = "Stream · Drama", mediaType = "movie", releaseYear = 2024)
+        assertEquals("Drama", AfterHoursModel.panoramaCaption(movie, true))
+        assertEquals("S1E2", AfterHoursModel.caption(row, false))
     }
 
     @Test fun finishTimeRequiresActualProgressAndHandlesClockChanges() {

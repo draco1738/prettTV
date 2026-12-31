@@ -66,8 +66,9 @@ internal object AfterHoursModel {
 
     fun episodeLabel(p: Program): String {
         if (p.mediaType == "movie") return ""
-        return ProgramPresentation.from(p).compactMetadata.split(" · ")
-            .firstOrNull { episode.matches(it) }?.replace(spaces, " ").orEmpty()
+        val code = ProgramPresentation.from(p).compactMetadata.split(" · ")
+            .firstOrNull { episode.matches(it) } ?: return ""
+        return code.uppercase(Locale.ROOT).replace(spaces, "").replace("E", " E")
     }
 
     fun endTime(p: Program, now: Long): Long? {
@@ -79,8 +80,12 @@ internal object AfterHoursModel {
 
     fun panoramaCaption(p: Program, spoilers: Boolean): String {
         val value = caption(p, spoilers)
-        val first = value.substringBefore(" · ")
-        return if (episode.matches(first)) value.substringAfter(" · ", value) else value
+        // The queue already carries the service, episode or year. Reserve the
+        // picture for a distinct episode name or other supplied fact.
+        return value.split(" · ").filterNot {
+            episode.matches(it) || normalized(it) == normalized(p.app) ||
+                (p.releaseYear > 0 && it == p.releaseYear.toString())
+        }.joinToString(" · ")
     }
 
     fun caption(p: Program, spoilers: Boolean): String {

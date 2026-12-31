@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/draco1738/prettTV?style=flat&color=adc1b6)](https://github.com/draco1738/prettTV/releases/latest) [![Build](https://github.com/draco1738/prettTV/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/draco1738/prettTV/actions/workflows/build.yml) [![License: MIT](https://img.shields.io/badge/code-MIT-adc1b6)](LICENSE)
 
-### 0.9.1 candidate · After Hours Panorama
+### 0.9.2 candidate · After Hours Panorama
 
 **After Hours** opens on your latest eligible show or movie. Move up or down through five recent titles and the large picture changes with your selection. Press OK to resume or open the service. Your apps and the rest of your rows stay underneath.
 

@@ -4,7 +4,7 @@
 
 Choose a layout, arrange your apps and use the remote to move through your Home screen. The same apps, viewing history and feeds are available in all four layouts.
 
-The controls below describe the 0.9.1 development branch. [Validation](validation.md) separates local checks from physical TV observations.
+The controls below describe the 0.9.2 development branch. [Validation](validation.md) separates local checks from physical TV observations.
 
 ## Personal Home
 

@@ -26,11 +26,11 @@ internal class PanoramaBackdrop(context: Context, private val feature: AfterHour
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (w <= 0 || h <= 0) return
         fade.shader = LinearGradient(0f, 0f, w.toFloat(), 0f,
-            intArrayOf(Color.BLACK, 0xF5000000.toInt(), 0xBD000000.toInt(), 0x24000000, Color.TRANSPARENT),
-            floatArrayOf(0f, .08f, .21f, .42f, .62f), Shader.TileMode.CLAMP)
+            intArrayOf(Color.BLACK, 0xFA000000.toInt(), 0xDB000000.toInt(), 0x38000000, Color.TRANSPARENT),
+            floatArrayOf(0f, .09f, .21f, .42f, .62f), Shader.TileMode.CLAMP)
         foot.shader = LinearGradient(0f, h.toFloat(), 0f, h * .55f,
-            intArrayOf(Color.BLACK, 0xCC000000.toInt(), Color.TRANSPARENT),
-            floatArrayOf(0f, .18f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(Color.BLACK, Color.BLACK, 0xC0000000.toInt(), 0x38000000, Color.TRANSPARENT),
+            floatArrayOf(0f, .045f, .32f, .77f, 1f), Shader.TileMode.CLAMP)
         sky.shader = LinearGradient(0f, 0f, 0f, h * .22f, 0x66000000, Color.TRANSPARENT, Shader.TileMode.CLAMP)
     }
 
@@ -47,9 +47,14 @@ internal class PanoramaBackdrop(context: Context, private val feature: AfterHour
         val x = if (poster) w * .64f - dw * .5f else (w - dw) * .5f
         val y = if (poster) .05f * h else (h - dh) * .34f
         destination.set(x, y, x + dw, y + dh)
+        // The parent lets focus rings draw outside tiles. A center-cropped bitmap
+        // can be much taller than our fade, so constrain the image locally.
+        val checkpoint = canvas.save()
+        canvas.clipRect(0f, 0f, w, h)
         canvas.drawBitmap(bitmap, source, destination, bitmapPaint)
         canvas.drawRect(0f, 0f, w, h, fade)
         canvas.drawRect(0f, 0f, w, h, sky)
         canvas.drawRect(0f, 0f, w, h, foot)
+        canvas.restoreToCount(checkpoint)
     }
 }

@@ -93,7 +93,8 @@ internal class AfterHoursList(context: Context, private val scale: Float, privat
             val text = ProgramPresentation.from(current)
             listOfNotNull(
                 text.source.trim().ifBlank { null },
-                EPISODE.find(text.compactMetadata)?.value ?: current.releaseYear.takeIf { it > 0 }?.toString(),
+                (if (panorama) AfterHoursModel.episodeLabel(current).ifBlank { null }
+                    else EPISODE.find(text.compactMetadata)?.value) ?: current.releaseYear.takeIf { it > 0 }?.toString(),
                 text.remaining.ifBlank { null }
             )
         }

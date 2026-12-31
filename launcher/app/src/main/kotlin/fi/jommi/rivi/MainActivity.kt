@@ -767,12 +767,16 @@ class MainActivity : Activity() {
         header.addView(navScroll,LinearLayout.LayoutParams(0,px(if(desk)92 else 56),1f))
         homeStatus=text("",19,muted).apply { gravity=Gravity.CENTER_VERTICAL or Gravity.END; maxWidth=px(270) }
         header.addView(homeStatus,LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(14) })
-        weatherHeader=WeatherHeaderView(this,scale).apply { if (guest) visibility=View.GONE }
+        weatherHeader=WeatherHeaderView(this,scale,panorama).apply { if (guest) visibility=View.GONE }
         header.addView(weatherHeader,LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(22) })
         clock=text("",if(desk)31 else 26,ink,desk).apply { gravity=Gravity.CENTER_VERTICAL or Gravity.END }
         header.addView(clock,LinearLayout.LayoutParams(-2,px(56)))
         // Keep the quick switch at the trailing edge, after the passive weather and clock.
-        header.addView(buttons.last(),LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(22) })
+        if (panorama) header.addView(View(this).apply {
+            setBackgroundColor(PrettTvColors.EDGE)
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        },LinearLayout.LayoutParams(px(1).coerceAtLeast(1),px(31)).apply { leftMargin=px(24) })
+        header.addView(buttons.last(),LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(if(panorama)4 else 22) })
         updateWeatherHeader()
         val bar=FrameLayout(this).apply {
             setBackgroundColor(PrettTvColors.BACKGROUND)
