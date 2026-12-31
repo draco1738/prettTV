@@ -7,10 +7,14 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-OUT = Path("E:/Development/tcl-tv-tools/snapshots/home-control-2026-11-11/portable-backup")
+OUT = Path(os.environ.get("PORTABLE_BACKUP_EVIDENCE",
+    "E:/Development/tcl-tv-tools/snapshots/home-control-2026-11-11/portable-backup/host"))
+if OUT.resolve().drive.upper() != "E:":
+    raise RuntimeError("Host fixtures must stay on E:")
 spec = importlib.util.spec_from_file_location("portable_backup", REPO / "tools/portable-settings-backup.py")
 backup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backup)
@@ -19,7 +23,7 @@ spec.loader.exec_module(backup)
 class PortablePcChecks(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.classpath = Path(os.environ.get("PORTABLE_BACKUP_VALIDATOR_CLASSPATH_FILE", str(OUT / "host/validator-classpath.txt"))).read_text(encoding="utf-8")
+        cls.classpath = Path(os.environ.get("PORTABLE_BACKUP_VALIDATOR_CLASSPATH_FILE", str(OUT / "validator-classpath.txt"))).read_text(encoding="utf-8")
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="pc-fixture-", dir=OUT)
@@ -69,6 +73,12 @@ class PortablePcChecks(unittest.TestCase):
         fixture.write_bytes(data)
         Path(str(fixture) + ".manifest.json").write_text(json.dumps(dict(result,
             source="synthetic-host-test-not-a-TV-backup"), indent=2), encoding="utf-8")
+
+    def test_jvm_startup_diagnostics_cannot_enter_the_binary_snapshot(self):
+        with patch.dict(os.environ, {"JAVA_TOOL_OPTIONS": "-Dpretttv.test=validator"}):
+            data = backup.validate(self.encoded(), "diagnostic", self.args)
+            self.assertTrue(data.startswith(b"PRETTBK1"))
+            self.assertEqual(data, backup.validate(data, "snapshot", self.args))
 
     def weather_document(self, raw=None):
         document = json.loads(json.dumps(self.document))

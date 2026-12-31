@@ -43,8 +43,12 @@ def run_bounded(command, limit, scratch, input_bytes=None, timeout=45):
             source = stack.enter_context(tempfile.TemporaryFile(dir=scratch))
             source.write(input_bytes)
             source.seek(0)
+        # Only the validator takes input. Its stdout is a binary snapshot and even a
+        # benign JVM startup notice on stderr would corrupt it. Keep ADB diagnostics
+        # in the bounded text stream and reject nonzero exits for both commands.
+        errors = subprocess.DEVNULL if input_bytes is not None else subprocess.STDOUT
         process = subprocess.Popen(command, stdin=source, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, shell=False)
+                                   stderr=errors, shell=False)
         expired = threading.Event()
 
         def expire():
