@@ -12,6 +12,7 @@ import android.view.View
 
 /** Decorative only. Borrow the feature tile's decoded frame, so cancellation, trimming,
  * spoiler protection and the memory budget have just one owner. */
+@android.annotation.SuppressLint("ViewConstructor") // Constructed by AfterHoursStage with its existing tile, never inflated from XML.
 internal class PanoramaBackdrop(context: Context, private val feature: AfterHoursTile) : View(context) {
     private val fade = Paint()
     private val foot = Paint()

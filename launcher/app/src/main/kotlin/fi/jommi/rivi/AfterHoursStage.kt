@@ -172,15 +172,20 @@ internal class AfterHoursStage(
             if (panorama) AfterHoursModel.panoramaCaption(it, protect) else AfterHoursModel.caption(it, protect)
         } ?: "Your apps"
         scenes.first().bind(caption, action, null, p?.let { artwork("feature", it) } ?: sheet, null, if (p == null) 2 else null)
-        feature.contentDescription = listOfNotNull(p?.title, caption, action).filter(String::isNotBlank).distinct().joinToString(", ")
+        featureDescription = listOfNotNull(p?.title, caption, action).filter(String::isNotBlank).distinct().joinToString(", ")
+        feature.contentDescription = featureDescription
         updateEndTime()
     }
+
+    private var featureDescription = ""
 
     fun updateEndTime() {
         if (!panorama || disposed) return
         val end = current?.let { AfterHoursModel.endTime(it, System.currentTimeMillis()) }
         val text = end?.let { android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(it)) }
         feature.setFinish(text?.let { "ENDS $it" }.orEmpty())
+        val description = if (text == null) featureDescription else "$featureDescription, ends $text"
+        if (feature.contentDescription != description) feature.contentDescription = description
     }
 
     fun resetSelection() = choose(0, manual = false)
