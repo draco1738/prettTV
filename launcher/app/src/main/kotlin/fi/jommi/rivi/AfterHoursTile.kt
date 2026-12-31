@@ -21,12 +21,41 @@ import android.widget.Button
 
 /** A single remote target. Null number selects the wide episode still, otherwise a Desk shortcut. */
 @android.annotation.SuppressLint("ViewConstructor") // Created in code with the current Home scale, never inflated from XML.
-internal class AfterHoursTile(context: Context, private val scale: Float) : View(context) {
+internal class AfterHoursTile(context: Context, private val scale: Float, private val panorama: Boolean,
+    split: SplitPainter.Kind? = null,
+) : View(context) {
+    private val painter = split?.let { SplitPainter(context, scale, it) }
+    private var program: Program? = null
+    fun setProgram(value: Program?) { program = value }
     private val font = resources.getFont(R.font.barlow_semibold)
     private val fontScale = resources.configuration.fontScale.coerceIn(.85f, 1.5f)
     private val quiet = context.getSharedPreferences("pretttv", Context.MODE_PRIVATE).getBoolean("quietMotion", false)
     private val caption = labelPaint().apply { setShadowLayer(px(6f), 0f, px(1f), 0x99000000.toInt()) }
     private val actionText = labelPaint()
+    private val finishPaint = labelPaint().apply {
+        textSize = px(23f) * fontScale
+        letterSpacing = .08f
+        color = 0xFFD4E6F5.toInt()
+        setShadowLayer(px(5f), 0f, px(1f), Color.BLACK)
+    }
+    private var finish = ""
+    private var icon: android.graphics.drawable.Drawable? = null
+    private var iconRes = 0
+    var refreshBackdrop: (() -> Unit)? = null
+
+    fun setFinish(value: String) {
+        if (value == finish) return
+        finish = value
+        painter?.bind(title, action, program, finish)
+        invalidate()
+    }
+
+    fun pinIcon(res: Int) {
+        if (iconRes == res) return
+        iconRes = res
+        icon = context.getDrawable(res)?.mutate()
+        invalidate()
+    }
     private val badgeText = labelPaint().apply {
         textAlign = Paint.Align.CENTER
         textSize = px(24f) * fontScale.coerceAtMost(1.24f)
@@ -85,8 +114,10 @@ internal class AfterHoursTile(context: Context, private val scale: Float) : View
         badge = number?.toString()
         this.mark = mark?.takeUnless { it.isRecycled }
         this.image = image?.takeUnless { it.isRecycled }
+        refreshBackdrop?.invoke()
         contentDescription = listOfNotNull(badge?.let { "Shortcut $it" }, this.title, this.action)
             .filter(String::isNotBlank).joinToString(", ")
+        painter?.bind(this.title, this.action, program, finish)
         if (wasHero != hero) prepareSurface()
         prepareLabels()
         invalidate()
@@ -97,6 +128,7 @@ internal class AfterHoursTile(context: Context, private val scale: Float) : View
         val next = image?.takeUnless { it.isRecycled }
         if (this.image === next) return
         this.image = next
+        refreshBackdrop?.invoke()
         invalidate()
     }
 
@@ -108,11 +140,13 @@ internal class AfterHoursTile(context: Context, private val scale: Float) : View
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         bounds.set(0f, 0f, w.toFloat(), h.toFloat())
+        painter?.resize(w, h)
         prepareSurface()
         prepareLabels()
     }
 
     private fun prepareSurface() {
+        if (painter != null) return
         if (bounds.isEmpty) return
         val w = bounds.width()
         val h = bounds.height()
@@ -127,19 +161,20 @@ internal class AfterHoursTile(context: Context, private val scale: Float) : View
 
     /** Measure only on bind or resize. Long labels shrink modestly, then end with an ellipsis. */
     private fun prepareLabels() {
+        if (painter != null) return
         if (bounds.isEmpty) return
         val w = bounds.width()
         val h = bounds.height()
         pill.setEmpty()
         triangle.rewind()
         if (hero && action.isNotEmpty()) {
-            actionText.textSize = px(29f) * fontScale
+            actionText.textSize = px(if (panorama) 27f else 29f) * fontScale
             val limit = minOf(w * .4f, px(365f)) - px(92f)
             visibleAction = TextUtils.ellipsize(action, actionText, limit.coerceAtLeast(1f), TextUtils.TruncateAt.END).toString()
             val pillWidth = px(92f) + actionText.measureText(visibleAction)
-            val right = w - px(31f)
-            val bottom = h - px(28f)
-            pill.set(right - pillWidth, bottom - maxOf(px(61f), actionText.textSize + px(24f)), right, bottom)
+            val right = w - px(if (panorama) 12f else 31f)
+            val bottom = h - px(if (panorama) 35f else 28f)
+            pill.set(right - pillWidth, bottom - maxOf(px(if (panorama) 56f else 61f), actionText.textSize + px(24f)), right, bottom)
             val x = pill.left + px(28.5f)
             val y = pill.centerY()
             triangle.moveTo(x + px(3f), y - px(9f))
@@ -149,11 +184,11 @@ internal class AfterHoursTile(context: Context, private val scale: Float) : View
             actionX = x + px(35f)
             actionY = y - (actionText.ascent() + actionText.descent()) * .5f
         }
-        labelX = px(if (hero) 33f else 21f)
+        labelX = px(when { panorama && hero -> 28f; panorama -> 65f; hero -> 33f; else -> 21f })
         val right = if (pill.isEmpty) w - px(if (hero) 33f else 14f) else pill.left - px(28f)
         val available = (right - labelX).coerceAtLeast(1f)
         caption.letterSpacing = if (hero) -.01f else -.0167f
-        caption.textSize = px(if (hero) 35f else 33f) * fontScale
+        caption.textSize = px(when { panorama && hero -> 47f; hero -> 35f; panorama -> 32f; else -> 33f }) * fontScale
         val measured = caption.measureText(title)
         if (measured > available) caption.textSize *= (available / measured).coerceAtLeast(.79f)
         visibleTitle = TextUtils.ellipsize(title, caption, available, TextUtils.TruncateAt.END).toString()
@@ -162,20 +197,45 @@ internal class AfterHoursTile(context: Context, private val scale: Float) : View
         labelY = centerY - (caption.ascent() + caption.descent()) * .5f
     }
 
+    fun frameFor(canvas: Canvas) = image.usableOn(canvas)
+
+    fun sourceRect(art: Bitmap, rect: Rect) {
+        val panel = scene
+        if (panel == null || art.width < 2 || art.height < 2) rect.set(0, 0, art.width, art.height) else {
+            val left = panel % 2 * (art.width / 2)
+            val top = panel / 2 * (art.height / 2)
+            rect.set(left, top, left + art.width / 2, top + art.height / 2)
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (bounds.isEmpty) return
+        painter?.let {
+            val art = frameFor(canvas)
+            val bitmap = art ?: mark.usableOn(canvas)
+            if (bitmap != null) sourceRect(bitmap, sceneRect)
+            it.draw(canvas, bitmap, sceneRect, art == null, icon, isFocused)
+            return
+        }
+        if (panorama && hero) {
+            if (finish.isNotEmpty()) {
+                if (visibleTitle.isEmpty() && !pill.isEmpty) {
+                    val x = pill.left - px(28f) - finishPaint.measureText(finish)
+                    val y = pill.centerY() - (finishPaint.ascent() + finishPaint.descent()) * .5f
+                    canvas.drawText(finish, x, y, finishPaint)
+                } else canvas.drawText(finish, labelX, labelY + caption.ascent() - px(9f), finishPaint)
+            }
+            canvas.drawText(visibleTitle, labelX, labelY, caption)
+            if (!pill.isEmpty) drawAction(canvas)
+            return
+        }
         val saved = canvas.save()
         canvas.clipPath(clip)
         canvas.drawColor(0xFF0B0B0D.toInt())
-        val art = image.usableOn(canvas)
+        val art = frameFor(canvas)
+        val appPin = panorama && art == null && mark != null
         if (art != null && art.width >= art.height) {
-            val panel = scene
-            if (panel == null) sceneRect.set(0, 0, art.width, art.height) else {
-                // The original design's local 2 × 2 artwork sheet shares a single decode.
-                val left = panel % 2 * (art.width / 2)
-                val top = panel / 2 * (art.height / 2)
-                sceneRect.set(left, top, left + art.width / 2, top + art.height / 2)
-            }
+            sourceRect(art, sceneRect)
             val ratio = maxOf(width.toFloat() / sceneRect.width(), height.toFloat() / sceneRect.height()) * depth
             val w = sceneRect.width() * ratio
             val h = sceneRect.height() * ratio
@@ -186,7 +246,7 @@ internal class AfterHoursTile(context: Context, private val scale: Float) : View
             destination.set(x, y, x + w, y + h)
             canvas.drawBitmap(art, sceneRect, destination, imagePaint)
         } else {
-            canvas.drawRect(bounds, backgroundPaint)
+            if (appPin) canvas.drawColor(Color.BLACK) else canvas.drawRect(bounds, backgroundPaint)
             // Fit portrait posters and app marks without slicing off lettering or faces.
             val logo = art ?: mark.usableOn(canvas)
             if (logo != null) {
@@ -201,11 +261,19 @@ internal class AfterHoursTile(context: Context, private val scale: Float) : View
                 canvas.drawBitmap(logo, null, destination, imagePaint)
             }
         }
-        canvas.drawRect(bounds, shade)
-        if (!hero) canvas.drawRect(bounds, sideShade)
+        if (!appPin) {
+            canvas.drawRect(bounds, shade)
+            if (!hero) canvas.drawRect(bounds, sideShade)
+        }
         canvas.drawText(visibleTitle, labelX, labelY, caption)
         val number = badge
-        if (number != null) drawBadge(canvas, number) else if (!pill.isEmpty) drawAction(canvas)
+        if (panorama) {
+            val cy = labelY + (caption.ascent() + caption.descent()) * .5f
+            icon?.apply {
+                setBounds(px(22f).toInt(), (cy - px(15f)).toInt(), px(52f).toInt(), (cy + px(15f)).toInt())
+                draw(canvas)
+            }
+        } else if (number != null) drawBadge(canvas, number) else if (!pill.isEmpty) drawAction(canvas)
         canvas.restoreToCount(saved)
         drawOutline(canvas)
     }
@@ -227,7 +295,14 @@ internal class AfterHoursTile(context: Context, private val scale: Float) : View
 
     private fun drawAction(canvas: Canvas) {
         val radius = pill.height() * .5f
-        fill.color = if (isFocused) Color.WHITE else 0xDD060707.toInt()
+        if (isFocused && panorama) {
+            outline.set(pill)
+            outline.inset(-px(6f), -px(6f))
+            stroke.color = finishPaint.color
+            stroke.strokeWidth = px(3f)
+            canvas.drawRoundRect(outline, radius + px(6f), radius + px(6f), stroke)
+        }
+        fill.color = if (isFocused) (if (panorama) finishPaint.color else Color.WHITE) else 0xDD060707.toInt()
         canvas.drawRoundRect(pill, radius, radius, fill)
         stroke.color = 0x9BFFFFFF.toInt()
         stroke.strokeWidth = px(1.5f)
@@ -252,7 +327,7 @@ internal class AfterHoursTile(context: Context, private val scale: Float) : View
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         focusAnimation?.cancel()
-        val animate = !quiet && ValueAnimator.areAnimatorsEnabled() && isAttachedToWindow && isShown
+        val animate = painter == null && !(panorama && hero) && !quiet && ValueAnimator.areAnimatorsEnabled() && isAttachedToWindow && isShown
         val target = if (animate && gainFocus) 1.016f else 1f
         if (animate && image != null && depth != target) {
             focusAnimation = ValueAnimator.ofFloat(depth, target).apply {

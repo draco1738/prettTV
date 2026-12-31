@@ -4,7 +4,7 @@
 
 Choose a layout, arrange your apps and use the remote to move through your Home screen. The same apps, viewing history and feeds are available in all four layouts.
 
-The controls below describe the 0.9.0 development branch. [Validation](validation.md) separates local checks from physical TV observations.
+The controls below describe the 0.9.2 development branch. [Validation](validation.md) separates local checks from physical TV observations.
 
 ## Personal Home
 
@@ -46,7 +46,7 @@ Open **Settings → Home & apps → Layout** to switch. Every layout uses the sa
 | **A · Cinema** | Wide feature with content rows below. |
 | **B · Quiet** | Apps first, followed by content rows. |
 | **C · Balanced** | Large resume feature, three portrait discovery cards, Browse shows and one finite app row. |
-| **After Hours** | Recent titles on the left, one large picture and three numbered shortcuts on the right. The default in 0.9.0. |
+| **After Hours** | Split shows four recent titles beside the latest one. Panorama and Original offer a five-title list that changes the picture as you browse. |
 
 The default rows below Your apps are **Continue watching · Shows → Continue watching · Movies → Watchlist → New episodes → Live sports → Suggestions → Discover → Trending → New releases**. New episodes appears only when unread alerts exist. The large feature uses the most recent eligible viewing record; [how viewing order works](content-and-sports.md#continue-watching-and-the-large-feature) explains the available data and fallback.
 
@@ -54,10 +54,14 @@ Continue watching applies new chronological ordering immediately and keeps the s
 
 ## After Hours and Director’s Desk
 
-The first owner launch after updating selects After Hours. **Settings → Home & apps → Layout → C · Balanced** restores the previous design. Cinema and Quiet remain available. Choosing a layout leaves your app order and watch history alone.
+Under **Settings → Home & apps → Layout**, choose **After Hours · Split**, **Panorama** or **Original**. Split is the new default for After Hours. An existing choice of Original, Cinema, Quiet or Balanced stays in place.
 
-- **Up / Down** moves through up to five recent titles. **OK** opens the selected title. A service that supplies no usable resume link may open its app instead. Hold OK for title options. **Back** returns to the newest eligible title.
-- **Right** moves to the picture. **Down** from there reaches the three shortcuts, then your apps. With Home open, digits **1–3** open the matching shortcuts. Using a number while the strip is hidden brings it back.
+In **Split**, Home starts on the most recent eligible title. Press **Left** for up to four other titles. Use **Up / Down** to browse and **OK** to play. Hold **OK** for options. Return to the large picture with **Right**. A second **Right** reaches the Watchlist button. The plus adds the featured title, and the checkmark removes it. Your Watchlist stays local to this TV. **Down** leads to the shortcuts and apps.
+
+Split and Panorama show episode codes for shows that share them. **Ends** estimates when the selected program will finish if resumed now at normal speed. It updates with the clock and disappears when the player has no usable progress. Ads, pauses or playback speed changes can affect the actual finish time.
+
+- In **Panorama** and **Original**, **Up / Down** moves through up to five recent titles. **OK** opens the selected title. A service that supplies no usable resume link may open its app instead. Hold OK for title options. **Back** returns to the newest eligible title.
+- From the list, **Right** moves to the picture. **Down** from there reaches the three shortcuts, then your apps. With Home open, digits **1–3** open the matching shortcuts. Using a number while the strip is hidden brings it back.
 - **Hold OK on a shortcut** to replace it, move it left or right, widen it or return it to automatic selection. Pick from visible apps, available shows and movies, or the Live sports row. If a saved destination disappears, an available one fills in until it returns.
 - **Settings → Home & apps → Director’s Desk** lets you edit all three slots. **Expand After Hours** hides the shortcuts without erasing them. Choose **Show Director’s Desk** to bring them back.
 

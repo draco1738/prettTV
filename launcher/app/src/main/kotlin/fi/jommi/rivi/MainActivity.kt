@@ -82,6 +82,9 @@ class MainActivity : Activity() {
     private var deskStage: AfterHoursStage? = null
     private var deskSelection: String? = null
     private val desk get() = layout == HomeLayout.DESK && !guest
+    private val split get() = desk && settings.getBoolean(HomeLayoutSelection.SPLIT,
+        settings.getBoolean(HomeLayoutSelection.PANORAMA,true))
+    private val panorama get() = desk && !split && settings.getBoolean(HomeLayoutSelection.PANORAMA,true)
     private var content = HomeContent()
     private var apps = emptyList<AppEntry>()
     private var inputs: AppEntry? = null
@@ -539,7 +542,7 @@ class MainActivity : Activity() {
             else if(undone==null)"Couldn't undo $label. Try again." else "Undone · $undone",Toast.LENGTH_SHORT).show()
     }
     private fun navigationMark() = android.graphics.drawable.LayerDrawable(arrayOf(
-        GradientDrawable().apply { setColor(PrettTvColors.FOCUS); cornerRadius=px(2).toFloat() }
+        GradientDrawable().apply { setColor(if(panorama)0xffc6d8f0.toInt() else PrettTvColors.FOCUS); cornerRadius=px(2).toFloat() }
     )).apply {
         setLayerSize(0,px(if(desk)76 else 26),px(if(desk)5 else 3))
         setLayerGravity(0,Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)
@@ -600,7 +603,11 @@ class MainActivity : Activity() {
         return heading
     }
     private fun gap(n:Int) { page.addView(View(this),LinearLayout.LayoutParams(1,px(n))) }
-    private fun updateClock() { if(::clock.isInitialized)clock.text=android.text.format.DateFormat.getTimeFormat(this).format(Date()); updateHomeStatus() }
+    private fun updateClock() {
+        if(::clock.isInitialized)clock.text=android.text.format.DateFormat.getTimeFormat(this).format(Date())
+        deskStage?.updateEndTime()
+        updateHomeStatus()
+    }
     private fun updateWeatherHeader() {
         if(!guest && ::weatherRepo.isInitialized)weatherHeader?.bind(weatherRepo.state,weatherRepo.prefs.enabled,weatherRepo.prefs.units)
     }
@@ -683,7 +690,7 @@ class MainActivity : Activity() {
         page.addView(text(hint,21,muted),LinearLayout.LayoutParams(-1,px(48)))
         page.addView(foot,LinearLayout.LayoutParams(px(330),px(54)))
         firstCard?.nextFocusUpId=focusables["nav-home"]!!.id
-        firstCard?.nextFocusLeftId=firstCard!!.id
+        if (!split) firstCard?.nextFocusLeftId=firstCard!!.id
         lastContentFocus=firstCard
         setContentView(stage); ready=true; updateClock()
         updateHomeStatus()
@@ -762,12 +769,16 @@ class MainActivity : Activity() {
         header.addView(navScroll,LinearLayout.LayoutParams(0,px(if(desk)92 else 56),1f))
         homeStatus=text("",19,muted).apply { gravity=Gravity.CENTER_VERTICAL or Gravity.END; maxWidth=px(270) }
         header.addView(homeStatus,LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(14) })
-        weatherHeader=WeatherHeaderView(this,scale).apply { if (guest) visibility=View.GONE }
+        weatherHeader=WeatherHeaderView(this,scale,panorama || split).apply { if (guest) visibility=View.GONE }
         header.addView(weatherHeader,LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(22) })
         clock=text("",if(desk)31 else 26,ink,desk).apply { gravity=Gravity.CENTER_VERTICAL or Gravity.END }
         header.addView(clock,LinearLayout.LayoutParams(-2,px(56)))
         // Keep the quick switch at the trailing edge, after the passive weather and clock.
-        header.addView(buttons.last(),LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(22) })
+        if (panorama || split) header.addView(View(this).apply {
+            setBackgroundColor(PrettTvColors.EDGE)
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        },LinearLayout.LayoutParams(px(1).coerceAtLeast(1),px(31)).apply { leftMargin=px(24) })
+        header.addView(buttons.last(),LinearLayout.LayoutParams(-2,px(56)).apply { leftMargin=px(if(panorama || split)4 else 22) })
         updateWeatherHeader()
         val bar=FrameLayout(this).apply {
             setBackgroundColor(PrettTvColors.BACKGROUND)
@@ -804,19 +815,31 @@ class MainActivity : Activity() {
                     Unit
                 } })
             },
+            panorama = panorama, endInset = page.paddingRight, split = split,
+            isSaved = { personal.isSaved(actionProgram(it)) }, toggle = { program ->
+                if (!settingsSuspended && !HomeModes.paused(this)) {
+                    SettingsBackupGuard.tryWrite(SettingsBackupGuard.generation, { toggleSavedTitle(actionProgram(program)) })
+                }
+            },
             save = { pins -> !settingsSuspended && !HomeModes.paused(this) &&
                 editSettings { it.putString(HomeLayoutSelection.PINS, pins.encode()) } })
         deskStage = stage
-        register(stage.titles, "desk-list")
+        stage.titles?.let { register(it, "desk-list") }
+        stage.controls?.let { controls ->
+            controls.rows.forEachIndexed { i, tile -> register(tile, "desk-row-$i") }
+            register(controls.watch, "desk-save")
+        }
         register(stage.feature, "feature")
         stage.pins.forEachIndexed { i, tile -> register(tile, "desk-pin-$i") }
-        firstCard = stage.titles
-        gap(40)
-        page.addView(stage, LinearLayout.LayoutParams(-1, px(669)))
-        gap(38)
+        firstCard = stage.titles ?: stage.feature
+        if (!panorama && !split) gap(40)
+        page.addView(stage, LinearLayout.LayoutParams(-1, px(if(split)761 else if(panorama)709 else 669)).apply {
+            if (panorama) rightMargin = -page.paddingRight
+        })
+        gap(if(split)31 else 38)
         page.addView(View(this).apply { setBackgroundColor(PrettTvColors.DIVIDER) }, LinearLayout.LayoutParams(-1, px(1)))
-        gap(32)
-        buildApps(117)
+        gap(if(split)21 else 32)
+        buildApps(if(split)106 else 117)
         stage.connect(focusables.getValue("nav-inputs"), focusables.filterKeys {
             it.startsWith("favorite-") || it == "empty-app-row"
         }.values.toList())
@@ -1349,6 +1372,7 @@ class MainActivity : Activity() {
         return (arranged.favourites+arranged.rest).mapNotNull { byKey[it] }.distinctBy { it.key }
     }
     private fun appCard(e:AppEntry,key:String,cornerRadius:Float=CardStyle.radius(wide).toFloat(),library:Boolean=false):PrettTvCard=PrettTvCard(this,scale,if(library)PrettTvCard.Mode.LIBRARY else PrettTvCard.Mode.APP,cornerRadius).apply {
+        borderlessDock = !library && panorama
         title=e.label; contentDescription=e.label; logoBounds=e.logoBounds; art=if(library)e.libraryBitmap else e.bitmap; register(this,key)
         appCards.getOrPut(e.key){ArrayList()}.add(this)
         setOnClickListener { launch(e) }; if (!guest) setOnLongClickListener { appMenu(e,key); true }
@@ -1384,7 +1408,7 @@ class MainActivity : Activity() {
         scroll.setOnScrollChangeListener { _,_,_,_,_->updateRange() }
         scroll.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_->updateRange() }
         entries.forEachIndexed { i,e ->
-            val card=appCard(e,"favorite-${e.key}",if(desk)20f else CardStyle.radius(wide, favorite=true).toFloat())
+            val card=appCard(e,"favorite-${e.key}",if(split)18f else if(panorama)16f else if(desk)20f else CardStyle.radius(wide, favorite=true).toFloat())
             val tile:View=if(wide)column().apply {
                 tag=card.tag
                 addView(card,LinearLayout.LayoutParams(-1,px(height)))
@@ -1746,12 +1770,23 @@ class MainActivity : Activity() {
         items+="Choose apps one by one" to { reviewApps() }
         items+="Live sports apps" to { chooseSportsApps() }
         items+="Recommendation services" to { chooseRecommendationServices() }
-        items+="Layout: ${layout.label}" to {
-            dialog("Choose your home",HomeLayout.entries.map { choice -> choice.label to {
-                if(editSettings { HomeLayoutSelection.select(it,choice).remove("focus") }) {
+        val homeLabel = if (!desk) layout.label else if (split) "After Hours · Split" else if (panorama) "After Hours · Panorama" else "After Hours · Original"
+        items+="Layout: $homeLabel" to {
+            fun selectHome(choice:HomeLayout, panoramic:Boolean?=null, useSplit:Boolean=false) {
+                if(editSettings {
+                    HomeLayoutSelection.select(it,choice).remove("focus")
+                    if(panoramic!=null)it.putBoolean(HomeLayoutSelection.PANORAMA,panoramic)
+                        .putBoolean(HomeLayoutSelection.SPLIT,useSplit)
+                }) {
                     layout=choice;render(reset=true);if(visible)startContent()
                 }
-            } })
+            }
+            dialog("Choose your home",buildList {
+                add("After Hours · Split" to { selectHome(HomeLayout.DESK,true,true) })
+                add("After Hours · Panorama" to { selectHome(HomeLayout.DESK,true) })
+                add("After Hours · Original" to { selectHome(HomeLayout.DESK,false) })
+                for(choice in HomeLayout.entries)if(choice!=HomeLayout.DESK)add(choice.label to { selectHome(choice) })
+            })
         }
         if(desk)items+="Director’s Desk" to { deskStage?.edit() }
         items+="Interface size: ${interfaceSize.label}" to { chooseInterfaceSize() }

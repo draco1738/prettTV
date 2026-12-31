@@ -13,26 +13,28 @@ import android.widget.TextView
 
 /** Passive header information: updates never add a remote-focus stop or rebuild Home. */
 class WeatherHeaderView @JvmOverloads constructor(
-    context:Context,private val unit:Float=context.resources.displayMetrics.widthPixels/1920f
+    context:Context,private val unit:Float=context.resources.displayMetrics.widthPixels/1920f,
+    private val panorama:Boolean=false
 ):LinearLayout(context) {
     private val ivory=PrettTvColors.TEXT
     private fun px(value:Int)=(value*unit+.5f).toInt()
     private fun label(size:Int,color:Int)=TextView(context).apply {
         setTextColor(color);setTextSize(TypedValue.COMPLEX_UNIT_PX,px(size)*resources.configuration.fontScale)
-        typeface=resources.getFont(R.font.barlow_regular);includeFontPadding=false
+        typeface=resources.getFont(if(panorama) R.font.barlow_semibold else R.font.barlow_regular);includeFontPadding=false
         maxLines=1;ellipsize=TextUtils.TruncateAt.END;gravity=Gravity.CENTER_VERTICAL
         importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    private val city=label(23,PrettTvColors.MUTED).apply { maxWidth=px(240) }
+    private val city=if(panorama)label(29,ivory).apply { maxWidth=px(220) }
+        else label(23,PrettTvColors.MUTED).apply { maxWidth=px(240) }
     private val glyph=WeatherGlyph(context)
-    private val temperature=label(26,ivory)
+    private val temperature=label(if(panorama)29 else 26,ivory)
     init {
         orientation=HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;isBaselineAligned=false;isFocusable=false
         importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        addView(city,LayoutParams(-2,-1).apply { rightMargin=px(16) })
+        addView(city,LayoutParams(-2,-1).apply { rightMargin=px(if(panorama)24 else 16) })
         addView(glyph,LayoutParams(px(30),px(30)).apply { rightMargin=px(10) })
-        addView(temperature,LayoutParams(-2,-1))
-        addView(View(context).apply { setBackgroundColor(PrettTvColors.EDGE);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+        addView(temperature,LayoutParams(-2,-1).apply { if(panorama)rightMargin=px(28) })
+        if(!panorama)addView(View(context).apply { setBackgroundColor(PrettTvColors.EDGE);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO },
             LayoutParams(px(1).coerceAtLeast(1),px(24)).apply { leftMargin=px(20);rightMargin=px(20) })
     }
     fun bind(state:WeatherState,enabled:Boolean,units:String) {

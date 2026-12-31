@@ -7,6 +7,8 @@ import android.content.SharedPreferences
 internal object HomeLayoutSelection {
     const val APPLIED="afterHoursApplied"
     const val PINS="deskPins"
+    const val PANORAMA="deskPanorama"
+    const val SPLIT="deskSplit"
     private const val KEY="layout"
 
     fun read(settings:SharedPreferences,settingsGeneration:Long,migrate:Boolean):HomeLayout {

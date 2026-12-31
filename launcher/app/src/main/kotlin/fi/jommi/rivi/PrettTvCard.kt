@@ -177,6 +177,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         }
         line(c,title,x+offset,y,size,max-offset,bold=true,fitTitle=true)
     }
+    var borderlessDock=false
     override fun onDraw(c:Canvas) {
         textLineIndex=0
         if(balancedMode) { drawBalanced(c); return }
@@ -193,7 +194,11 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
             if(compact)c.clipPath(compactShape)
             if(mode==Mode.APP) {
                 val logo=logoBounds
-                val ratio=if(logo!=null)minOf(w*.70f/logo.width(),h*.58f/logo.height()) else minOf((w-2*travel).coerceAtLeast(1f)/image.width,h/image.height)
+                val ratio=when {
+                    logo==null -> minOf((w-2*travel).coerceAtLeast(1f)/image.width,h/image.height)
+                    borderlessDock -> minOf(w*.61f/logo.width(),h*.49f/logo.height())
+                    else -> minOf(w*.70f/logo.width(),h*.58f/logo.height())
+                }
                 val cx=logo?.exactCenterX() ?: (image.width/2f); val cy=logo?.exactCenterY() ?: (image.height/2f)
                 appMatrix.setScale(ratio,ratio); appMatrix.postTranslate(w/2-cx*ratio+drift,h/2-cy*ratio)
                 appShader?.setLocalMatrix(appMatrix); imagePaint.shader=appShader
@@ -308,7 +313,7 @@ class PrettTvCard(context:Context,private val unit:Float,private val mode:Mode,p
         }
         drawFeedback(c,w,h)
         c.restore()
-        if(!compact || isFocused)drawFrame(c)
+        if((!compact && !borderlessDock) || isFocused)drawFrame(c)
     }
     /** No image request, blur buffer or guess at a series poster. Draw the privacy mark in place. */
     private val hiddenMark by lazy(LazyThreadSafetyMode.NONE) {

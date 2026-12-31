@@ -124,7 +124,7 @@ object LocalSettingsTransfer {
         plan.values.forEach { (name,values) ->
             values.keys.forEach { key ->
                 require(when(name) {
-                    "home" -> key in setOf("layout",HomeLayoutSelection.APPLIED,HomeLayoutSelection.PINS,
+                    "home" -> key in setOf("layout",HomeLayoutSelection.APPLIED,HomeLayoutSelection.PINS,HomeLayoutSelection.PANORAMA,HomeLayoutSelection.SPLIT,
                         "focus","weatherLocation","weatherUnits","interfaceSize","historySource",
                         "discovery","tvPermissionAsked","weatherEnabled","quietMotion","sportsPackages","preferredServices",
                         "hiddenHeroTitles","hiddenWatchingTitles") || key.startsWith("hiddenTitleLabel:")
@@ -144,7 +144,7 @@ object LocalSettingsTransfer {
             val expected=when(name) {
                 "home"->when {
                     key in setOf("layout",HomeLayoutSelection.PINS,"focus","weatherLocation","weatherUnits","interfaceSize","historySource") || key.startsWith("hiddenTitleLabel:")->"string"
-                    key in setOf("discovery","tvPermissionAsked","weatherEnabled","quietMotion",HomeLayoutSelection.APPLIED)->"boolean"
+                    key in setOf("discovery","tvPermissionAsked","weatherEnabled","quietMotion",HomeLayoutSelection.APPLIED,HomeLayoutSelection.PANORAMA,HomeLayoutSelection.SPLIT)->"boolean"
                     key in setOf("sportsPackages","preferredServices","hiddenHeroTitles","hiddenWatchingTitles")->"set"
                     else->null
                 }

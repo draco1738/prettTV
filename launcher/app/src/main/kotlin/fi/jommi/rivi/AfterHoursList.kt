@@ -37,7 +37,7 @@ internal data class AfterHoursWindow(val count: Int, val index: Int, val start: 
  * in response to onStep. The 551 × 669 design frame includes the 31-unit focus gutter.
  */
 @android.annotation.SuppressLint("ViewConstructor") // Created in code with the current Home scale, never inflated from XML.
-internal class AfterHoursList(context: Context, private val scale: Float) : View(context) {
+internal class AfterHoursList(context: Context, private val scale: Float, private val panorama: Boolean) : View(context) {
     var onStep: ((Int) -> Unit)? = null
     var accentColor: Int? = null
         set(value) { field = value; invalidate() }
@@ -57,7 +57,13 @@ internal class AfterHoursList(context: Context, private val scale: Float) : View
     }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glyphBounds = Rect()
-    private data class Line(val text: String, val size: Float, val top: Float, val bottom: Float, val selected: Boolean)
+    private val sublabel = TextPaint(meta).apply {
+        textAlign = Paint.Align.RIGHT
+        color = 0xffb8bcc2.toInt()
+        setShadowLayer(5f, 0f, 1f, 0xff000000.toInt())
+    }
+    private data class Line(val text: String, val size: Float, val top: Float, val bottom: Float, val selected: Boolean,
+        val code: String = "")
     private var items = emptyList<Program>()
     private var heading = "Continue watching"
     private var header = ""
@@ -87,7 +93,8 @@ internal class AfterHoursList(context: Context, private val scale: Float) : View
             val text = ProgramPresentation.from(current)
             listOfNotNull(
                 text.source.trim().ifBlank { null },
-                EPISODE.find(text.compactMetadata)?.value ?: current.releaseYear.takeIf { it > 0 }?.toString(),
+                (if (panorama) AfterHoursModel.episodeLabel(current).ifBlank { null }
+                    else EPISODE.find(text.compactMetadata)?.value) ?: current.releaseYear.takeIf { it > 0 }?.toString(),
                 text.remaining.ifBlank { null }
             )
         }
@@ -105,7 +112,8 @@ internal class AfterHoursList(context: Context, private val scale: Float) : View
         val metaHeight = if (details.isEmpty()) 0f else 27f + meta.textSize * 1.2f
         val lower = metaHeight + 23f + 5f
         val maxSize = (HEIGHT - top - lower - (window.slots - 1) * (unselectedHeight + 12f)) / 1.2f
-        val selectedText = fit(title, selectedTitle, minOf(99f * font, maxSize), 56f * font, -3.5f)
+        val selectedText = fit(title, selectedTitle, minOf((if (panorama) 94f else 99f) * font, maxSize), 56f * font, -3.5f)
+        sublabel.textSize = 26f * font
         val selectedSize = title.textSize
         val activeHeight = selectedSize * 1.2f + lower
         val spacing = (HEIGHT - top - activeHeight) / (window.slots - 1) - unselectedHeight
@@ -115,9 +123,12 @@ internal class AfterHoursList(context: Context, private val scale: Float) : View
             val bottom = y + if (active) activeHeight else unselectedHeight
             val line = if (active) Line(selectedText, selectedSize, y, bottom, true).also { selected = it }
             else {
-                val name = items[first + slot].title.ifBlank { "Untitled" }
-                val dim = fit(title, name, 54f * font, 38f * font, -1.8f)
-                Line(dim, title.textSize, y, bottom, false)
+                val program = items[first + slot]
+                val name = program.title.ifBlank { "Untitled" }
+                val code = if (panorama) AfterHoursModel.episodeLabel(program) else ""
+                val reserve = if (code.isEmpty()) 0f else sublabel.measureText(code) + 28f
+                val dim = fit(title, name, (if (panorama) 51f else 54f) * font, 38f * font, -1.8f, CONTENT - reserve)
+                Line(dim, title.textSize, y, bottom, false, code)
             }
             rows += line
             y = bottom + spacing
@@ -127,15 +138,16 @@ internal class AfterHoursList(context: Context, private val scale: Float) : View
         if (previous != window.index && isFocused) sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED)
     }
 
-    private fun fit(paint: TextPaint, raw: String, preferred: Float, minimum: Float, tracking: Float? = null): String {
+    private fun fit(paint: TextPaint, raw: String, preferred: Float, minimum: Float, tracking: Float? = null,
+                    limit: Float = CONTENT): String {
         val value = raw.take(512).replace('\n', ' ').replace('\r', ' ')
         paint.textSize = preferred
         if (tracking != null) paint.letterSpacing = tracking / preferred
         val measured = paint.measureText(value)
-        if (measured <= CONTENT) return value
-        paint.textSize = maxOf(minOf(minimum, preferred), preferred * (CONTENT - 4f) / measured)
+        if (measured <= limit) return value
+        paint.textSize = maxOf(minOf(minimum, preferred), preferred * (limit - 4f) / measured)
         if (tracking != null) paint.letterSpacing = tracking / paint.textSize
-        return TextUtils.ellipsize(value, paint, CONTENT, TextUtils.TruncateAt.END).toString()
+        return TextUtils.ellipsize(value, paint, limit.coerceAtLeast(1f), TextUtils.TruncateAt.END).toString()
     }
 
     private fun prepareDetails(fields: List<String>, font: Float) {
@@ -170,7 +182,7 @@ internal class AfterHoursList(context: Context, private val scale: Float) : View
             title.textSize = line.size
             title.letterSpacing = (if (line.selected) -3.5f else -1.8f) / line.size
             title.color = when {
-                !line.selected -> 0xff999ca2.toInt()
+                !line.selected -> if (panorama) 0xffaaadb2.toInt() else 0xff999ca2.toInt()
                 isFocused -> PrettTvColors.TEXT
                 else -> 0xffd0d1d3.toInt()
             }
@@ -180,6 +192,8 @@ internal class AfterHoursList(context: Context, private val scale: Float) : View
             // including when the font falls back to another script.
             title.getTextBounds(line.text, 0, line.text.length, glyphBounds)
             canvas.drawText(line.text, LEFT, minOf(baseline, HEIGHT - glyphBounds.bottom - 1f), title)
+            if (line.code.isNotEmpty()) canvas.drawText(line.code, WIDTH - 4f,
+                (line.top + line.bottom - sublabel.ascent() - sublabel.descent()) * .5f, sublabel)
         }
         var x = LEFT
         val baseline = selected.bottom - 28f - meta.textSize * .2f
