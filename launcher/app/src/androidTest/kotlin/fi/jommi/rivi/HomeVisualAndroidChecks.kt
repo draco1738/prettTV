@@ -800,6 +800,33 @@ internal object HomeVisualAndroidChecks {
                 main(instrumentation) { check(stores.getValue("playback").all==before) }
                 reset()
             }
+            test("Panorama fades the queue and footer, then clears the shared artwork on trim") {
+                main(instrumentation) {
+                    val tile = AfterHoursTile(activity, 1f, true)
+                    val layer = PanoramaBackdrop(activity, tile)
+                    check(!layer.isFocusable && !layer.isClickable)
+                    layer.layout(0, 0, 320, 100)
+                    val art = Bitmap.createBitmap(320, 100, Bitmap.Config.ARGB_8888)
+                    val sample = Bitmap.createBitmap(320, 100, Bitmap.Config.ARGB_8888)
+                    try {
+                        val canvas = android.graphics.Canvas(sample)
+                        art.eraseColor(Color.WHITE)
+                        tile.setArtwork(art)
+                        layer.draw(canvas)
+                        check(Color.red(sample.getPixel(0, 50)) < 10)
+                        check(Color.red(sample.getPixel(64, 50)) < 85)
+                        check(Color.red(sample.getPixel(256, 50)) > 230)
+                        check(Color.red(sample.getPixel(256, 99)) < 15)
+                        tile.setArtwork(null)
+                        sample.eraseColor(Color.TRANSPARENT)
+                        layer.draw(canvas)
+                        check(sample.getPixel(256, 50) == Color.TRANSPARENT)
+                    } finally {
+                        art.recycle()
+                        sample.recycle()
+                    }
+                }
+            }
             test("After Hours keeps one queue focus stop, changes the hero and opens Director’s Desk without launching media") {
                 main(instrumentation) {
                     set("content",desk)
@@ -1046,19 +1073,22 @@ internal object HomeVisualAndroidChecks {
         }) { "Shortcut strip lost its gaps or alignment" }
     }
 
-    /** Sample the top edge including the outside halo when the parent allows overflow. */
+    /** Panorama frames the action instead of drawing a rectangle across the backdrop. */
     private fun assertDeskOutline(view:View,unit:Float) {
         check(view.isFocused && view.isEnabled)
+        val panorama = view.tag=="feature" && (view.parent as? android.view.ViewGroup)?.getChildAt(0) is PanoramaBackdrop
         val pad=(12*unit).toInt().coerceAtLeast(4)
         val sample=Bitmap.createBitmap(3,2*pad,Bitmap.Config.ARGB_8888)
         try {
             val canvas=android.graphics.Canvas(sample)
-            canvas.translate(1f-view.width/2f,pad.toFloat())
+            if (panorama) canvas.translate(1f - (view.width - 60f*unit), pad - (view.height - 35f*unit))
+            else canvas.translate(1f-view.width/2f,pad.toFloat())
             view.draw(canvas)
             check((0 until sample.height).any { y ->
                 val color=sample.getPixel(1,y)
-                minOf(Color.alpha(color),Color.red(color),Color.green(color),Color.blue(color))>220
-            }) { "${view.tag} has no white focus outline" }
+                if (panorama) color==0xFFD4E6F5.toInt()
+                else minOf(Color.alpha(color),Color.red(color),Color.green(color),Color.blue(color))>220
+            }) { "${view.tag} has no focus indicator" }
         } finally { sample.recycle() }
     }
 

@@ -14,6 +14,27 @@ class AfterHoursModelTest {
         duration = 0, engagedAt = 0, intentUri = "", detail = "Drama · Stream",
     )
 
+    @Test fun panoramaMovesTheEpisodeCodeToTheQueueWithoutExposingProse() {
+        val show = first.copy(detail = "Stream · S1 E2 · Return · 9 min left")
+        assertEquals("S1 E2", AfterHoursModel.episodeLabel(show))
+        assertEquals("Return", AfterHoursModel.panoramaCaption(show, false))
+        assertEquals("S1 E2", AfterHoursModel.panoramaCaption(show.copy(position = 0), true))
+        assertEquals("S1 E2", AfterHoursModel.panoramaCaption(first, false))
+        assertEquals("", AfterHoursModel.episodeLabel(show.copy(mediaType = "movie")))
+        assertEquals("", AfterHoursModel.episodeLabel(show.copy(detail = "Stream · Spoiler in S1 E2")))
+        assertEquals("S1 E2 · Return", AfterHoursModel.caption(show, false))
+    }
+
+    @Test fun finishTimeRequiresActualProgressAndHandlesClockChanges() {
+        assertEquals(550_000L, AfterHoursModel.endTime(first, 10_000L))
+        assertEquals(610_000L, AfterHoursModel.endTime(first, 70_000L))
+        for (p in listOf(first.copy(duration = first.position), first.copy(duration = 0), first.copy(position = 0),
+            first.copy(liveSports = true), first.copy(duration = Long.MAX_VALUE), suggestion)) {
+            assertNull(AfterHoursModel.endTime(p, 0L))
+        }
+        assertNull(AfterHoursModel.endTime(first, Long.MAX_VALUE))
+    }
+
     @Test fun metadataRefreshKeepsTheSelectionButNewViewingEvidenceResetsIt() {
         val home = HomeContent(watching = listOf(first))
         val changed = first.copy(title = "New viewing", engagedAt = 11)

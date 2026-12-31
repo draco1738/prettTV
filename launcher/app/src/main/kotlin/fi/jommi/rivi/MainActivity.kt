@@ -82,6 +82,7 @@ class MainActivity : Activity() {
     private var deskStage: AfterHoursStage? = null
     private var deskSelection: String? = null
     private val desk get() = layout == HomeLayout.DESK && !guest
+    private val panorama get() = desk && settings.getBoolean(HomeLayoutSelection.PANORAMA,true)
     private var content = HomeContent()
     private var apps = emptyList<AppEntry>()
     private var inputs: AppEntry? = null
@@ -539,7 +540,7 @@ class MainActivity : Activity() {
             else if(undone==null)"Couldn't undo $label. Try again." else "Undone · $undone",Toast.LENGTH_SHORT).show()
     }
     private fun navigationMark() = android.graphics.drawable.LayerDrawable(arrayOf(
-        GradientDrawable().apply { setColor(PrettTvColors.FOCUS); cornerRadius=px(2).toFloat() }
+        GradientDrawable().apply { setColor(if(panorama)0xffc6d8f0.toInt() else PrettTvColors.FOCUS); cornerRadius=px(2).toFloat() }
     )).apply {
         setLayerSize(0,px(if(desk)76 else 26),px(if(desk)5 else 3))
         setLayerGravity(0,Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)
@@ -600,7 +601,11 @@ class MainActivity : Activity() {
         return heading
     }
     private fun gap(n:Int) { page.addView(View(this),LinearLayout.LayoutParams(1,px(n))) }
-    private fun updateClock() { if(::clock.isInitialized)clock.text=android.text.format.DateFormat.getTimeFormat(this).format(Date()); updateHomeStatus() }
+    private fun updateClock() {
+        if(::clock.isInitialized)clock.text=android.text.format.DateFormat.getTimeFormat(this).format(Date())
+        deskStage?.updateEndTime()
+        updateHomeStatus()
+    }
     private fun updateWeatherHeader() {
         if(!guest && ::weatherRepo.isInitialized)weatherHeader?.bind(weatherRepo.state,weatherRepo.prefs.enabled,weatherRepo.prefs.units)
     }
@@ -804,6 +809,7 @@ class MainActivity : Activity() {
                     Unit
                 } })
             },
+            panorama = panorama, endInset = page.paddingRight,
             save = { pins -> !settingsSuspended && !HomeModes.paused(this) &&
                 editSettings { it.putString(HomeLayoutSelection.PINS, pins.encode()) } })
         deskStage = stage
@@ -811,8 +817,10 @@ class MainActivity : Activity() {
         register(stage.feature, "feature")
         stage.pins.forEachIndexed { i, tile -> register(tile, "desk-pin-$i") }
         firstCard = stage.titles
-        gap(40)
-        page.addView(stage, LinearLayout.LayoutParams(-1, px(669)))
+        if (!panorama) gap(40)
+        page.addView(stage, LinearLayout.LayoutParams(-1, px(if(panorama)709 else 669)).apply {
+            if (panorama) rightMargin = -page.paddingRight
+        })
         gap(38)
         page.addView(View(this).apply { setBackgroundColor(PrettTvColors.DIVIDER) }, LinearLayout.LayoutParams(-1, px(1)))
         gap(32)
@@ -1349,6 +1357,7 @@ class MainActivity : Activity() {
         return (arranged.favourites+arranged.rest).mapNotNull { byKey[it] }.distinctBy { it.key }
     }
     private fun appCard(e:AppEntry,key:String,cornerRadius:Float=CardStyle.radius(wide).toFloat(),library:Boolean=false):PrettTvCard=PrettTvCard(this,scale,if(library)PrettTvCard.Mode.LIBRARY else PrettTvCard.Mode.APP,cornerRadius).apply {
+        borderlessDock = !library && panorama
         title=e.label; contentDescription=e.label; logoBounds=e.logoBounds; art=if(library)e.libraryBitmap else e.bitmap; register(this,key)
         appCards.getOrPut(e.key){ArrayList()}.add(this)
         setOnClickListener { launch(e) }; if (!guest) setOnLongClickListener { appMenu(e,key); true }
@@ -1384,7 +1393,7 @@ class MainActivity : Activity() {
         scroll.setOnScrollChangeListener { _,_,_,_,_->updateRange() }
         scroll.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_->updateRange() }
         entries.forEachIndexed { i,e ->
-            val card=appCard(e,"favorite-${e.key}",if(desk)20f else CardStyle.radius(wide, favorite=true).toFloat())
+            val card=appCard(e,"favorite-${e.key}",if(panorama)16f else if(desk)20f else CardStyle.radius(wide, favorite=true).toFloat())
             val tile:View=if(wide)column().apply {
                 tag=card.tag
                 addView(card,LinearLayout.LayoutParams(-1,px(height)))
@@ -1746,12 +1755,21 @@ class MainActivity : Activity() {
         items+="Choose apps one by one" to { reviewApps() }
         items+="Live sports apps" to { chooseSportsApps() }
         items+="Recommendation services" to { chooseRecommendationServices() }
-        items+="Layout: ${layout.label}" to {
-            dialog("Choose your home",HomeLayout.entries.map { choice -> choice.label to {
-                if(editSettings { HomeLayoutSelection.select(it,choice).remove("focus") }) {
+        val homeLabel = if (!desk) layout.label else if (panorama) "After Hours · Panorama" else "After Hours · Original"
+        items+="Layout: $homeLabel" to {
+            fun selectHome(choice:HomeLayout, panoramic:Boolean?=null) {
+                if(editSettings {
+                    HomeLayoutSelection.select(it,choice).remove("focus")
+                    if(panoramic!=null)it.putBoolean(HomeLayoutSelection.PANORAMA,panoramic)
+                }) {
                     layout=choice;render(reset=true);if(visible)startContent()
                 }
-            } })
+            }
+            dialog("Choose your home",buildList {
+                add("After Hours · Panorama" to { selectHome(HomeLayout.DESK,true) })
+                add("After Hours · Original" to { selectHome(HomeLayout.DESK,false) })
+                for(choice in HomeLayout.entries)if(choice!=HomeLayout.DESK)add(choice.label to { selectHome(choice) })
+            })
         }
         if(desk)items+="Director’s Desk" to { deskStage?.edit() }
         items+="Interface size: ${interfaceSize.label}" to { chooseInterfaceSize() }

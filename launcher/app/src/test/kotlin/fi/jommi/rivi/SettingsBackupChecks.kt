@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicReference
 class SettingsBackupChecks {
     private fun stores()=linkedMapOf<String,MemoryPreferences>(
         "home" to MemoryPreferences(linkedMapOf("layout" to "BALANCED",HomeLayoutSelection.APPLIED to true,"interfaceSize" to "STANDARD",
+            HomeLayoutSelection.PANORAMA to false,
             "hiddenWatchingTitles" to setOf("hidden-title"),"hiddenTitleLabel:hidden-title" to "Hidden title")),
         "apps" to MemoryPreferences(linkedMapOf("fav" to "one,two","hidden" to setOf("three"))),
         "playback" to MemoryPreferences(linkedMapOf("known" to "[]","played:sample" to 123L)),
@@ -112,7 +113,7 @@ class SettingsBackupChecks {
     @Test fun badLayoutMigrationFlagOrPinsFailBeforeAnyEditorIsOpened() {
         val stores=stores()
         val inputs=listOf(
-            "layout" to "unknown", HomeLayoutSelection.APPLIED to "true",
+            "layout" to "unknown", HomeLayoutSelection.APPLIED to "true", HomeLayoutSelection.PANORAMA to "yes",
             HomeLayoutSelection.PINS to "v1|1|2|https://example.test/||",
             HomeLayoutSelection.PINS to "v1|0||shortcut:sports|shortcut:sports|",
             HomeLayoutSelection.PINS to "v1|0|8|||", HomeLayoutSelection.PINS to "future"

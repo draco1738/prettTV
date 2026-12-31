@@ -19,12 +19,14 @@ internal class AfterHoursStage(
     private val library: () -> Unit, private val retry: () -> Unit,
     private val selected: (Program?, String?) -> Unit,
     private val menu: (String, List<Pair<String, () -> Unit>>) -> Unit,
+    private val panorama: Boolean, endInset: Int,
     private val save: (DeskPins) -> Boolean,
 ) : FrameLayout(context) {
     private fun px(n: Int) = (scale * n).roundToInt()
-    val titles = AfterHoursList(context, scale)
-    val feature = AfterHoursTile(context, scale)
-    val pins = List(3) { AfterHoursTile(context, scale) }
+    val titles = AfterHoursList(context, scale, panorama)
+    val feature = AfterHoursTile(context, scale, panorama)
+    val pins = List(3) { AfterHoursTile(context, scale, panorama) }
+    private val backdrop = if (panorama) PanoramaBackdrop(context, feature) else null
     private val strip = LinearLayout(context).apply { clipChildren = false; clipToPadding = false }
     private val scenes = (listOf(feature) + pins).map { Scene(it) }
     private var history = emptyList<Program>()
@@ -48,9 +50,19 @@ internal class AfterHoursStage(
     init {
         clipChildren = false
         clipToPadding = false
-        addView(titles, LayoutParams(px(551), -1).apply { leftMargin = -px(31) })
-        addView(feature, LayoutParams(-1, px(447)).apply { leftMargin = px(584) })
-        addView(strip, LayoutParams(-1, px(204)).apply { leftMargin = px(584); topMargin = px(465) })
+        val top = if (panorama) px(40) else 0
+        val end = if (panorama) endInset else 0
+        backdrop?.let { layer ->
+            addView(layer, LayoutParams(-1, px(502)).apply { leftMargin = px(195) })
+            feature.refreshBackdrop = { layer.invalidate() }
+        }
+        addView(titles, LayoutParams(px(551), -1).apply { leftMargin = -px(31); topMargin = top })
+        addView(feature, LayoutParams(-1, px(447)).apply {
+            leftMargin = px(584); topMargin = top; rightMargin = end
+        })
+        addView(strip, LayoutParams(-1, px(204)).apply {
+            leftMargin = px(584); topMargin = top + px(465); rightMargin = end
+        })
         titles.onStep = { delta -> choose(index + delta, manual = true) }
         for (target in listOf(titles, feature)) {
             target.setOnClickListener { current?.let(play) ?: library() }
@@ -91,6 +103,7 @@ internal class AfterHoursStage(
 
     private fun arrange() {
         val full = config.expanded
+        backdrop?.let { it.layoutParams = it.layoutParams.apply { height = if (full) -1 else px(502) } }
         feature.layoutParams = feature.layoutParams.apply { height = if (full) -1 else px(447) }
         strip.visibility = if (full) GONE else VISIBLE
         pins.forEachIndexed { i, tile ->
@@ -155,9 +168,19 @@ internal class AfterHoursStage(
         val p = current
         selected(p, if (manual) queueKeys.getOrNull(index) else null)
         val action = p?.let(AfterHoursModel::action) ?: "Library"
-        val caption = p?.let { AfterHoursModel.caption(it, protect) } ?: "Your apps"
+        val caption = p?.let {
+            if (panorama) AfterHoursModel.panoramaCaption(it, protect) else AfterHoursModel.caption(it, protect)
+        } ?: "Your apps"
         scenes.first().bind(caption, action, null, p?.let { artwork("feature", it) } ?: sheet, null, if (p == null) 2 else null)
-        feature.contentDescription = listOfNotNull(p?.title, caption, action).distinct().joinToString(", ")
+        feature.contentDescription = listOfNotNull(p?.title, caption, action).filter(String::isNotBlank).distinct().joinToString(", ")
+        updateEndTime()
+    }
+
+    fun updateEndTime() {
+        if (!panorama || disposed) return
+        val end = current?.let { AfterHoursModel.endTime(it, System.currentTimeMillis()) }
+        val text = end?.let { android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(it)) }
+        feature.setFinish(text?.let { "ENDS $it" }.orEmpty())
     }
 
     fun resetSelection() = choose(0, manual = false)
@@ -167,6 +190,12 @@ internal class AfterHoursStage(
     private fun bindPins() {
         for (i in pins.indices) {
             val d = destination(i)
+            if (panorama) pins[i].pinIcon(when {
+                d?.show != null -> R.drawable.ic_pin_show
+                d?.scene == 1 -> R.drawable.ic_pin_live
+                d?.scene == 0 -> R.drawable.ic_pin_game
+                else -> R.drawable.ic_pin_app
+            })
             val url = if (d?.scene != null) sheet else d?.show?.let { artwork("next-$i", it) }.orEmpty()
             scenes[i + 1].bind(d?.label ?: "Choose shortcut", null, i + 1, url, d?.app, d?.scene)
             pins[i].contentDescription = "Shortcut " + (i + 1) + ", " + (d?.label ?: "Choose shortcut") +

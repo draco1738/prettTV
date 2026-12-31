@@ -6,13 +6,15 @@
 
 [![Release](https://img.shields.io/github/v/release/draco1738/prettTV?style=flat&color=adc1b6)](https://github.com/draco1738/prettTV/releases/latest) [![Build](https://github.com/draco1738/prettTV/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/draco1738/prettTV/actions/workflows/build.yml) [![License: MIT](https://img.shields.io/badge/code-MIT-adc1b6)](LICENSE)
 
-### 0.9.0 candidate · After Hours
+### 0.9.1 candidate · After Hours Panorama
 
 **After Hours** opens on your latest eligible show or movie. Move up or down through five recent titles and the large picture changes with your selection. Press OK to resume or open the service. Your apps and the rest of your rows stay underneath.
 
-**Director’s Desk** puts three shortcuts under the picture. Hold OK on one to replace, move or widen it. To give the picture more room, choose **Settings → Home & apps → Director’s Desk → Expand After Hours**.
+**Panorama** extends the selected artwork to the edge of the screen and fades it behind the queue. Episode numbers appear beside other shows when the service supplies them. The estimated finish time assumes you resume now. App outlines appear on focus.
 
-Prefer the previous Home? Choose **Settings → Home & apps → Layout → C · Balanced**. The update selects After Hours once for the owner. Your next choice stays selected. [Remote guide](docs/usage.md#after-hours-and-directors-desk)
+**Director’s Desk** puts three shortcuts under the picture. The icons identify shows, sports, gaming and apps. Hold OK on a shortcut to replace, move or widen it. To give the picture more room, choose **Settings → Home & apps → Director’s Desk → Expand After Hours**.
+
+Prefer the framed picture and numbered shortcuts? Choose **Settings → Home & apps → Layout → After Hours · Original**. Both styles share your pins. Cinema, Quiet and Balanced remain available. [Remote guide](docs/usage.md#after-hours-and-directors-desk)
 
 ### Personal Home
 
@@ -98,7 +100,7 @@ Switch through **prettTV Settings → Home & apps → Layout**. Apps, saved titl
 | **A · Cinema** | A wide feature, followed by apps and content rows. |
 | **B · Quiet** | Apps first, followed by content rows. |
 | **C · Balanced** | A large resume feature beside three portrait picks, one app row and compact continuation cards. |
-| **After Hours** | A title list beside the selected picture and three editable shortcuts. **Default in 0.9.0.** |
+| **After Hours** | A title list, the selected picture and three editable shortcuts. Choose Panorama or Original. |
 
 <details>
 <summary><strong>A · Cinema</strong></summary>
