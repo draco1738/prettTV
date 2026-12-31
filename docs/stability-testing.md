@@ -19,6 +19,12 @@ The earlier approved one-hour soak belongs to its historical release record. It 
 
 Passing these bounded tests does not establish indefinite uptime or a sustained frame rate. Keep raw reports local: they can contain content identities and installed-app names.
 
+## Automated Split checks
+
+The `split-visual` CI job uses a headless Android guest on a GitHub-hosted Linux runner. It installs the separate stability app and test APK, runs only the detached Split fixtures and checks the instrumentation result and both PNGs. The files are synthetic and contain no account or TV data. Download the `split-visual-results` artifact to inspect the screens and guest logs.
+
+To verify existing fixture images locally, run `java -Djava.awt.headless=true tests/split/SplitVisualCheck.java <directory>` with the two files `split-1280.png` and `split-1920.png` in that directory. The checker verifies stage dimensions, gutters, titles, service labels, episode codes, thumbnail positions, progress lengths and shortcut glyphs. On-device D-pad timing and audio routing still require hardware validation.
+
 ### Remote-button checks (0.4.1)
 
 Build the isolated `stability` target and its instrumentation APK, install both on an authorized idle test TV, then run:

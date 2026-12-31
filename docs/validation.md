@@ -4,6 +4,14 @@
 
 ## 0.10.0 candidate
 
+### Adaptive Home follow-up
+
+The local upgrade passed 832 of 833 JVM tests. Windows skipped the symbolic-link cleanup test. Eight repeat runs of 41 focused JVM tests passed. Separate history and artwork runs passed 88 and 25 tests respectively. These suites overlap with the full run. The build produced six verified debug-signed APKs and eight launcher lint warnings with zero errors. The shortcut apps had no lint findings.
+
+The new pixel checker passed on the existing 1280 and 1920 Split fixtures and rejected a missing progress bar at each size. The headless workflow was syntax-checked locally. A fresh emulator run, TV frame timings, per-app audio switching, physical D-pad navigation and recovery on the device remain unverified. [User guide](usage.md#new-in-the-development-build) · [CI checks](stability-testing.md#automated-split-checks)
+
+### Earlier audit and device evidence
+
 The [December follow-up audit](code-audit-2026-12.md) covers subsequent local changes to navigation, artwork and settings export. Its 821 passing JVM tests and one skip are separate from the earlier device results below.
 
 **After Hours · Split, version code 44.** Local release, stability and instrumentation builds succeeded. The release suite passed 809 tests on Windows with one symbolic-link test skipped. Android lint reported 29 warnings and no errors. The signing certificate and requested permissions matched 0.9.2.

@@ -74,3 +74,38 @@ jobs:
         with:
           name: globetv-debug-signed-ci-build
           path: launcher/globetv/build/outputs/apk/release/globetv-release.apk
+      - name: Keep isolated visual fixtures
+        uses: actions/upload-artifact@v4
+        with:
+          name: split-fixtures
+          path: |
+            launcher/app/build/outputs/apk/stability/app-stability.apk
+            launcher/app/build/outputs/apk/androidTest/stability/app-stability-androidTest.apk
+          if-no-files-found: error
+  split-visual:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/download-artifact@v4
+        with:
+          name: split-fixtures
+          path: builds
+      - name: Check detached views at two sizes in a headless emulator
+        env:
+          SPLIT_RUNNER: ${{ runner.environment }}
+        run: |
+          sudo chown "$(id -un)" /dev/kvm
+          bash tests/split/ci.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-visual-results
+          path: split-results/
