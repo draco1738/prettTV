@@ -21,7 +21,12 @@ import android.widget.Button
 
 /** A single remote target. Null number selects the wide episode still, otherwise a Desk shortcut. */
 @android.annotation.SuppressLint("ViewConstructor") // Created in code with the current Home scale, never inflated from XML.
-internal class AfterHoursTile(context: Context, private val scale: Float, private val panorama: Boolean) : View(context) {
+internal class AfterHoursTile(context: Context, private val scale: Float, private val panorama: Boolean,
+    split: SplitPainter.Kind? = null,
+) : View(context) {
+    private val painter = split?.let { SplitPainter(context, scale, it) }
+    private var program: Program? = null
+    fun setProgram(value: Program?) { program = value }
     private val font = resources.getFont(R.font.barlow_semibold)
     private val fontScale = resources.configuration.fontScale.coerceIn(.85f, 1.5f)
     private val quiet = context.getSharedPreferences("pretttv", Context.MODE_PRIVATE).getBoolean("quietMotion", false)
@@ -41,11 +46,12 @@ internal class AfterHoursTile(context: Context, private val scale: Float, privat
     fun setFinish(value: String) {
         if (value == finish) return
         finish = value
+        painter?.bind(title, action, program, finish)
         invalidate()
     }
 
     fun pinIcon(res: Int) {
-        if (!panorama || iconRes == res) return
+        if (iconRes == res) return
         iconRes = res
         icon = context.getDrawable(res)?.mutate()
         invalidate()
@@ -111,6 +117,7 @@ internal class AfterHoursTile(context: Context, private val scale: Float, privat
         refreshBackdrop?.invoke()
         contentDescription = listOfNotNull(badge?.let { "Shortcut $it" }, this.title, this.action)
             .filter(String::isNotBlank).joinToString(", ")
+        painter?.bind(this.title, this.action, program, finish)
         if (wasHero != hero) prepareSurface()
         prepareLabels()
         invalidate()
@@ -133,11 +140,13 @@ internal class AfterHoursTile(context: Context, private val scale: Float, privat
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         bounds.set(0f, 0f, w.toFloat(), h.toFloat())
+        painter?.resize(w, h)
         prepareSurface()
         prepareLabels()
     }
 
     private fun prepareSurface() {
+        if (painter != null) return
         if (bounds.isEmpty) return
         val w = bounds.width()
         val h = bounds.height()
@@ -152,6 +161,7 @@ internal class AfterHoursTile(context: Context, private val scale: Float, privat
 
     /** Measure only on bind or resize. Long labels shrink modestly, then end with an ellipsis. */
     private fun prepareLabels() {
+        if (painter != null) return
         if (bounds.isEmpty) return
         val w = bounds.width()
         val h = bounds.height()
@@ -200,6 +210,13 @@ internal class AfterHoursTile(context: Context, private val scale: Float, privat
 
     override fun onDraw(canvas: Canvas) {
         if (bounds.isEmpty) return
+        painter?.let {
+            val art = frameFor(canvas)
+            val bitmap = art ?: mark.usableOn(canvas)
+            if (bitmap != null) sourceRect(bitmap, sceneRect)
+            it.draw(canvas, bitmap, sceneRect, art == null, icon, isFocused)
+            return
+        }
         if (panorama && hero) {
             if (finish.isNotEmpty()) {
                 if (visibleTitle.isEmpty() && !pill.isEmpty) {
@@ -310,7 +327,7 @@ internal class AfterHoursTile(context: Context, private val scale: Float, privat
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         focusAnimation?.cancel()
-        val animate = !(panorama && hero) && !quiet && ValueAnimator.areAnimatorsEnabled() && isAttachedToWindow && isShown
+        val animate = painter == null && !(panorama && hero) && !quiet && ValueAnimator.areAnimatorsEnabled() && isAttachedToWindow && isShown
         val target = if (animate && gainFocus) 1.016f else 1f
         if (animate && image != null && depth != target) {
             focusAnimation = ValueAnimator.ofFloat(depth, target).apply {

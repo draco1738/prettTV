@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Runs real Android decoders and worker queues in a separate app ID, never the owner's Home. */
 class StabilityInstrumentation:Instrumentation() {
+    private var splitOnly=false
     private var settingsKeysOnly=false
     private var forceStopOnly=false
     private var visualPolishOnly=false
@@ -42,6 +43,7 @@ class StabilityInstrumentation:Instrumentation() {
     private var startupReliabilityOnly=false
     private var personalHomeOnly = false
     override fun onCreate(arguments:Bundle?) {
+        splitOnly=arguments?.getString("splitOnly")=="true"
         personalHomeOnly=arguments?.getString("personalHomeOnly")=="true"
         settingsKeysOnly=arguments?.getString("settingsKeysOnly")=="true"
         forceStopOnly=arguments?.getString("forceStopOnly")=="true"
@@ -64,6 +66,11 @@ class StabilityInstrumentation:Instrumentation() {
         try {
             check(targetContext.packageName=="dev.zane.pretttv.stability") { "Refusing to run against the production Home" }
             fun test(name:String,body:()->Unit) { body();passed++;sendStatus(0,Bundle().apply { putString("stream","PASS $name\n") }) }
+            if (splitOnly) {
+                SplitChecks.run(this, ::test)
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream","SPLIT PASS: $passed Android tests\n");putInt("passed",passed) })
+                return
+            }
             if (personalHomeOnly) {
                 LiveSearchChecks.run(this, ::test)
                 SmartCleanupAndroidChecks.run(this, ::test)

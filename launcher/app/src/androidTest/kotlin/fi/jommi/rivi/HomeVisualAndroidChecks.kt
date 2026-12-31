@@ -835,6 +835,7 @@ internal object HomeVisualAndroidChecks {
             }
             test("After Hours keeps one queue focus stop, changes the hero and opens Director’s Desk without launching media") {
                 main(instrumentation) {
+                    check(stores.getValue("home").edit().putBoolean(HomeLayoutSelection.SPLIT,false).commit())
                     set("content",desk)
                     call("onNewIntent",Intent().putExtra("layout",HomeLayout.DESK.name))
                 }

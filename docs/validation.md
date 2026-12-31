@@ -2,6 +2,12 @@
 
 [← prettTV](../README.md) · [Documentation](README.md) · [Run the checks](stability-testing.md)
 
+## 0.10.0 candidate
+
+**After Hours · Split, version code 44.** Local release, stability and instrumentation builds succeeded. The release suite passed 809 tests on Windows with one symbolic-link test skipped. Android lint reported 29 warnings and no errors. The signing certificate and requested permissions matched 0.9.2.
+
+Two isolated Android tests passed on the TCL. They rendered detached native views at 1920 and 1280 widths, including enlarged type. The checks covered queue ordering and geometry, click and long-press callbacks, Watchlist state, shortcut icons, expanded and empty states, focus destinations and artwork trimming. The fixtures used synthetic data and did not launch media or send remote input. Physical remote behavior and provider playback need separate checks.
+
 ## 0.9.0 candidate
 
 **After Hours and Director’s Desk · version code 41.** The first owner launch adopts After Hours. Switching back to C · Balanced records the explicit choice. The new visual fixtures cover the queue, hero, three shortcut positions, app navigation and returning from the editor.
