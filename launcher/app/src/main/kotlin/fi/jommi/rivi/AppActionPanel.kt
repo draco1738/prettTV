@@ -116,6 +116,21 @@ object AppActionPanel {
             when {
                 label=="Open" || label.startsWith("Open ") || label.startsWith("Resume") -> { paint.style=Paint.Style.FILL; val path=android.graphics.Path().apply { moveTo(6f,3f);lineTo(20f,12f);lineTo(6f,21f);close() }; canvas.drawPath(path,paint) }
                 label.contains("Watchlist") -> { paint.style=Paint.Style.STROKE;canvas.drawLine(5f,12f,19f,12f,paint);if(label.startsWith("Add"))canvas.drawLine(12f,5f,12f,19f,paint) }
+                label=="Not mine" -> {
+                    paint.style=Paint.Style.STROKE
+                    canvas.drawCircle(10f,7f,3.5f,paint)
+                    canvas.drawArc(3f,13f,17f,25f,180f,180f,false,paint)
+                    canvas.drawLine(16f,11f,23f,11f,paint)
+                }
+                label.startsWith("Audio on launch") -> {
+                    paint.style=Paint.Style.STROKE
+                    val speaker=android.graphics.Path().apply {
+                        moveTo(3f,9f); lineTo(7f,9f); lineTo(13f,4f); lineTo(13f,20f)
+                        lineTo(7f,15f); lineTo(3f,15f); close()
+                    }
+                    canvas.drawPath(speaker,paint)
+                    canvas.drawArc(10f,5f,21f,19f,-60f,120f,false,paint)
+                }
                 label=="More options" -> { paint.style=Paint.Style.FILL;for(x in listOf(5f,12f,19f))canvas.drawCircle(x,12f,1.8f,paint) }
                 label=="App first aid" -> { paint.style=Paint.Style.STROKE; canvas.drawLine(5f,12f,19f,12f,paint);canvas.drawLine(12f,5f,12f,19f,paint) }
                 label=="Force stop" -> { paint.style=Paint.Style.STROKE; canvas.drawRoundRect(5f,5f,19f,19f,1.5f,1.5f,paint) }

@@ -278,9 +278,13 @@ internal object LightweightAndroidChecks {
                 main(i) {
                     val selected=views().getValue("discover-light:0") as PrettTvCard
                     val image=checkNotNull(selected.art)
-                    val retained=call("captureReturnArt") as Set<*>
+                    // Pressure must override the warm-return budget even after fresh art arrives.
+                    check(call("strained")==true)
+                    check((call("captureReturnArt",true) as Set<*>).isEmpty())
+                    // Simulate the same viewport after the cooldown, without sleeping for 30 seconds.
+                    val retained=call("captureReturnArt",false) as Set<*>
                     check(image in retained)
-                    call("trimArtwork",true,retained)
+                    call("trimArtwork",true,retained,false)
                     check(selected.art===image && field("root")===root)
                     call("releaseArtwork",true)
                     check(selected.art==null && activity.currentFocus===selected)

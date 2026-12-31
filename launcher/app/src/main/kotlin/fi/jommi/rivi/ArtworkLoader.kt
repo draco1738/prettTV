@@ -25,7 +25,10 @@ class ArtworkLoader(context: Context) {
         allowCoreThreadTimeOut(true)
     }
     private val disk = ArtworkDiskCache(File(app.cacheDir, "art"))
-    private val budget = ArtworkBudget(app.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true)
+    internal val lowRam = app.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+    private val budget = ArtworkBudget(lowRam)
+    // Leaving Home is routine. Drop decoded cache entries without starting the pressure cooldown.
+    internal fun pruneHidden() = synchronized(lock) { memory.evictAll() }
     private val memory = object : LruCache<String, Bitmap>(budget.maxCacheBytes) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }

@@ -4,7 +4,13 @@
 
 Version 0.5.2 applies the [lightweight UI research](lightweight-ui-research-2026-11.md) to the existing native interface. It keeps the OLED palette, layouts, finite app row, title limits and remote controls.
 
-## What changed
+## Current development build
+
+The [0.10.0 Home upgrades](usage.md#new-in-the-development-build) change the behavior below. At normal speed, long shelves keep two nearby cards on each side. Repeated input within 260 ms shifts one slot toward the direction of travel. One or two images are eligible for preloading on the focused shelf. Reversing direction or switching shelves resets the prediction.
+
+Sustained slow frames or memory pressure reduce the shelf buffer to one card on each side and pause speculative requests. Preloading resumes after the cooldown if pressure has cleared. A routine app switch releases offscreen references after three seconds and keeps a bounded selection of visible images for up to three minutes. Home saves no screenshots.
+
+## Earlier 0.5.2 behavior
 
 **Visible icons first.** App artwork is ordered from the visible apps through the remaining Home shortcuts. Library marks follow. Cache hits reuse decoded images; an app-version change invalidates its previous in-memory icon.
 

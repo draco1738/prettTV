@@ -30,6 +30,10 @@ internal object BluetoothControlSession {
 
     fun start(context:Context,desired:Boolean?=null,includeAudio:Boolean=false):Boolean=begin(context,desired,false,includeAudio)
     fun selectOutput(context:Context,target:TvAudioOutput):Boolean=begin(context,null,false,true,target)
+    fun forLaunch(context: Context, output: TvAudioOutput, done: (Boolean) -> Unit): Boolean {
+        if (owner !== context || HomeModes.paused(context)) return false
+        return begin(context, null, false, true, output, done)
+    }
     /** A completed remote gesture only; keeps playback in place and reports verified completion. */
     fun toggle(context:Context):Boolean {
         val accepted=begin(context,null,true)
@@ -39,10 +43,11 @@ internal object BluetoothControlSession {
         }
         return accepted
     }
-    private fun begin(context:Context,desired:Boolean?,toggle:Boolean,includeAudio:Boolean=false,output:TvAudioOutput?=null):Boolean=synchronized(StockRecoverySession) { synchronized(this) {
+    private fun begin(context:Context,desired:Boolean?,toggle:Boolean,includeAudio:Boolean=false,output:TvAudioOutput?=null,done:((Boolean)->Unit)?=null):Boolean=synchronized(StockRecoverySession) { synchronized(this) {
         if(busy || StockRecoverySession.busy || AppForceStopSession.busy)return false
         val app=context.applicationContext
         if(StockRecoveryStore.paused(app)) {
+            if (done != null) return false
             val paused=State(message="prettTV helpers are paused. Use Manage devices.")
             publish(paused);if(toggle)notifyResult(app,paused)
             return true
@@ -51,9 +56,10 @@ internal object BluetoothControlSession {
         operationOwner=if(toggle)null else owner
         val token=++generation
         publish(State(working=true,message=if(output!=null)"Switching media output…" else if(desired==null)"Checking Bluetooth…" else if(desired)"Turning Bluetooth on…" else "Turning Bluetooth off…"))
-        worker.execute { perform(app,desired,toggle,token,includeAudio,output) }; true
+        worker.execute { perform(app,desired,toggle,token,includeAudio,output,done) }; true
     } }
-    private fun perform(app:Context,desired:Boolean?,toggle:Boolean,token:Long,includeAudio:Boolean,output:TvAudioOutput?) {
+    private fun perform(app:Context,desired:Boolean?,toggle:Boolean,token:Long,includeAudio:Boolean,output:TvAudioOutput?,done:((Boolean)->Unit)?) {
+        var verified = false
         var connection:LocalAdbClient?=null
         var result=State(message="Bluetooth state could not be verified. Use Manage devices.")
         val timeout=timer.schedule({ synchronized(this) { if(generation==token && busy) { timedOut=true;cancelled=true;client?.close() } } },25,TimeUnit.SECONDS)
@@ -78,6 +84,7 @@ internal object BluetoothControlSession {
                 },connectedOutputs={ connectedOutputs(app) })
             val checked=when { output!=null->engine.selectOutput(output);toggle->engine.toggle();else->engine.execute(desired) }
             val audio=if(includeAudio && !cancelled)runCatching { engine.inspectAudio() }.getOrDefault(AudioOutputReport()) else null
+            if (done != null && output != null) verified = AppAudioPolicy.verified(output, checked, audio)
             val message=if(includeAudio)checked.panelMessage(audio) else checked.message
             result=State(checked.enabled,message=message,changed=checked.changed,audio=audio)
         } catch(failure:Exception) {
@@ -90,6 +97,10 @@ internal object BluetoothControlSession {
                 if(timedOut)result=result.copy(enabled=null,audio=null,message=if(result.changed)"${if(output!=null)"Audio output" else "Bluetooth"} may have changed. The connection timed out before verification." else "Audio/Bluetooth check timed out. Use Manage devices.")
                 publish(result)
                 if(toggle)notifyResult(app,result)
+                if (done != null) {
+                    val success = verified && !cancelled && !timedOut
+                    ui.post { done(success && generation == token && !busy) }
+                }
             }
         }
     }

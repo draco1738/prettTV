@@ -46,7 +46,7 @@ classpath = [jar("kotlin-stdlib-2.1.0.jar"), jar("annotations-13.0.jar"),
              jar("junit-4.13.2.jar"), jar("hamcrest-core-1.3.jar"), json_jar, existing, android]
 source = repo / "launcher/app/src/main/kotlin/fi/jommi/rivi"
 files = [source / name for name in (
-    "PlaybackHistory.kt", "ViewingHistoryMode.kt", "ProviderPlaybackPolicy.kt", "SettingsBackupGuard.kt", "PlaybackTracker.kt",
+    "PlaybackHistory.kt", "HistoryReason.kt", "ViewingHistoryMode.kt", "ProviderPlaybackPolicy.kt", "SettingsBackupGuard.kt", "PlaybackTracker.kt",
     "PersonalizationStore.kt", "PersonalizationPolicy.kt", "LocalSettingsTransfer.kt", "PersonalHome.kt", "HomeModes.kt", "ContentModel.kt",
     "HomeLayoutSelection.kt", "DeskPins.kt",
 )]

@@ -509,7 +509,7 @@ internal object HomeVisualAndroidChecks {
                     val add=open(key)
                     main(instrumentation) {
                         val actions=buttons(add.window!!.decorView)
-                        check(actions.map { it.text.toString() }==listOf("Open Fixture provider","Add to Watchlist","Hide title","More options"))
+                        check(actions.map { it.text.toString() }==listOf("Open Fixture provider","Add to Watchlist","Why this title?","Not mine","Hide title","More options"))
                         check(actions.last().nextFocusDownId==actions.last().id && actions.first().nextFocusUpId==actions.first().id)
                         check(actions.all { it.nextFocusLeftId==it.id && it.nextFocusRightId==it.id })
                         actions[1].performClick()
@@ -520,6 +520,16 @@ internal object HomeVisualAndroidChecks {
                     main(instrumentation) { buttons(remove.window!!.decorView).single { it.text=="Remove from Watchlist" }.performClick() }
                     waitFor(instrumentation) { field("appActionPanel")==null && settled() }
                     main(instrumentation) { check(!personal().isSaved(p)) }
+                    val why=open(key)
+                    main(instrumentation) { buttons(why.window!!.decorView).single { it.text=="Why this title?" }.performClick() }
+                    waitFor(instrumentation) { field("appActionPanel")==null && !activity.hasWindowFocus() }
+                    main(instrumentation) {
+                        val explanation=(field("settingsDialogs") as Collection<*>).filterIsInstance<android.app.AlertDialog>().last { it.isShowing }
+                        check(explanation.findViewById<TextView>(android.R.id.message).text.contains("Fixture provider"))
+                        check(explanation.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).text=="Not mine")
+                        explanation.dismiss()
+                    }
+                    waitFor(instrumentation) { settled() }
                     val more=open(key)
                     main(instrumentation) { buttons(more.window!!.decorView).single { it.text=="More options" }.performClick() }
                     waitFor(instrumentation) { field("appActionPanel")==null && !activity.hasWindowFocus() }

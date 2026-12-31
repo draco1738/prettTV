@@ -46,9 +46,15 @@ internal class SafeHomeController(private val activity: Activity) {
         private set
 
     fun start(): Boolean {
+        if (HomeModes.safe(activity) && StartupCrashPolicy.shouldRetry(
+                HomeModes.automaticSince(activity), System.currentTimeMillis()) &&
+            !SettingsBackupGuard.busy && !SettingsBackupGuard.recoveryRequired) {
+            HomeModes.setSafe(activity, false)
+            PlaybackTracker.onHomeModeChanged()
+        }
         if (!HomeModes.safe(activity)) {
             if (!guard.begin()) return false
-            if (HomeModes.setSafe(activity, true)) PlaybackTracker.onHomeModeChanged()
+            if (HomeModes.enterAutomatic(activity)) PlaybackTracker.onHomeModeChanged()
         }
         active = true
         show()
@@ -114,6 +120,8 @@ internal class SafeHomeController(private val activity: Activity) {
                 status.text = when {
                     result.isFailure -> "Could not refresh installed apps. Return to Home to retry."
                     apps.isEmpty() -> "No launchable apps found."
+                    HomeModes.automaticSince(activity) > 0L ->
+                        "Repeated startup failures. Retry now or restart Home after 10 minutes."
                     else -> "Installed apps only. Your layout and history are saved."
                 }
                 (grid.adapter as BaseAdapter).notifyDataSetChanged()

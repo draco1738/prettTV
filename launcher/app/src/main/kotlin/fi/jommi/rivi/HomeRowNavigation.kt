@@ -13,7 +13,7 @@ internal data class FocusRow(val container: ViewGroup, val cards: List<View>)
 /** The same tap, hold, boundary and settling behavior for virtualized and static rows. */
 internal class HomeRowNavigation(
     private val rowMotion: MutableMap<HorizontalScrollView, ValueAnimator>,
-    private val direction: (Int) -> Unit
+    private val direction: (View, Int) -> Unit
 ) {
     fun handle(event: KeyEvent, currentFocus: View?, row: FocusRow?): Boolean {
         if(event.action==KeyEvent.ACTION_DOWN &&
@@ -21,7 +21,7 @@ internal class HomeRowNavigation(
             if(row!=null) {
                 val scroll=row.container.parent as? HorizontalScrollView
                 val window=row.container as? WindowedRow
-                direction(if(event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT)1 else -1)
+                direction(row.container, if(event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT)1 else -1)
                 when(val move=RowNavigation.move(window?.indexOf(currentFocus) ?: row.cards.indexOf(currentFocus),window?.keys?.size ?: row.cards.size,
                     event.keyCode==KeyEvent.KEYCODE_DPAD_RIGHT,scroll?.scrollX ?: 0,event.repeatCount)) {
                     is RowNavigation.Move.Focus -> {

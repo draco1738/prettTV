@@ -8,6 +8,7 @@ import android.widget.Toast
 internal class HomePrivacyPanel(
     private val activity: Activity,
     private val personal: PersonalizationStore,
+    private val playback: PlaybackHistory,
     private val choose: (String, List<Pair<String, () -> Unit>>) -> Unit,
     private val display: (AlertDialog) -> Unit,
     private val onChange: () -> Unit,
@@ -36,6 +37,33 @@ internal class HomePrivacyPanel(
             .setNeutralButton("Review exclusions") { _, _ -> exclusions() }
             .setNegativeButton("Cancel", null).show()
         display(prompt)
+    }
+
+    fun notMine(p: Program) {
+        if (HomeModes.paused(activity)) return
+        val ok = personal.setOwnership(p, TitleOwnership.NOT_MINE)
+        changed(ok)
+        if (ok) Toast.makeText(activity, "Removed from your Home · Undo in the top bar", Toast.LENGTH_LONG).show()
+    }
+
+    fun explain(p: Program) {
+        if (HomeModes.paused(activity)) return
+        val mode = HomeModes.generation(activity)
+        val localOnly = ViewingHistoryMode.read(activity) == ViewingHistoryMode.THIS_TV_ONLY || personal.personalHomeEnabled()
+        val reason = playback.reasonFor(p, localOnly, mode) ?: return
+        val details = listOfNotNull(
+            p.app.takeIf { it.isNotBlank() },
+            reason.explanation,
+            reason.timestamp?.let { "Last recorded · " + java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it)) },
+            "Home sorts eligible titles by the most recent recorded activity. Not mine hides this title locally."
+        ).joinToString("\n\n")
+        val epoch = SettingsBackupGuard.generation
+        display(AlertDialog.Builder(activity).setTitle("Why this title?").setMessage(details)
+            .setPositiveButton("Close", null)
+            .setNegativeButton("Not mine") { _, _ ->
+                if (mode == HomeModes.generation(activity)) SettingsBackupGuard.tryWrite(epoch) { notMine(p) }
+            }.show())
     }
 
     fun mark(p: Program) {

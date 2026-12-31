@@ -4,12 +4,13 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 
-/** Full scroll extent and stable item identities, with only the viewport and two neighbours alive. */
+/** Full scroll extent and stable item identities, with a bounded directional buffer. */
 @android.annotation.SuppressLint("ViewConstructor") // Programmatic row, never inflated from XML.
 internal class WindowedRow(
     context:Context, val keys:List<String>, private val cardWidth:Int, private val cardHeight:Int,
     private val spacing:Int, private val create:(Int)->View, private val release:(View)->Unit,
     private val changed:(WindowedRow)->Unit,
+    private val forecast: ShelfPrediction, private val workload: HomeWorkload,
 ):ViewGroup(context) {
     private val mounted=sortedMapOf<Int,View>()
     private val step=cardWidth+spacing
@@ -28,7 +29,10 @@ internal class WindowedRow(
     fun updateWindow(scrollX:Int,width:Int=viewportWidth) {
         viewportWidth=width.coerceAtLeast(cardWidth)
         val focused = focusedChild?.let(::indexOf) ?: -1
-        if (!window.update(scrollX, viewportWidth, focused)) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val compact = workload.constrained(now)
+        val bias = if (focused >= 0 && forecast.lead(this, now, compact) == 2) forecast.direction else 0
+        if (!window.update(scrollX, viewportWidth, focused, bias, compact)) return
         val removed = mounted.keys.filterNot(window::contains)
         removed.forEach { index -> mounted.remove(index)?.let { release(it); removeView(it) } }
         var added = false

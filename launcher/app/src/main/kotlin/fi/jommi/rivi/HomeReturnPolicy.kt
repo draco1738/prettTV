@@ -1,8 +1,22 @@
 package fi.jommi.rivi
 
 /** Keep only existing, visible artwork on a retained Home. Never copy a frame or persist a thumbnail. */
-internal class HomeArtBudget<T : Any>(maxHeap:Long) {
-    private var remaining = (maxHeap / 16).coerceIn(0, 6L * 1024 * 1024)
+internal object ReturnArtworkPolicy {
+    const val PRUNE_MS = 3_000L
+    const val EXPIRE_MS = 180_000L
+
+    fun bytes(maxHeap: Long, lowRam: Boolean, constrained: Boolean): Long {
+        val cap = when {
+            constrained -> 0L
+            lowRam -> 3L
+            else -> 10L
+        }
+        return (maxHeap / 16).coerceIn(0L, cap * 1024 * 1024)
+    }
+}
+
+internal class HomeArtBudget<T : Any>(maxHeap:Long, limit:Long = 6L * 1024 * 1024) {
+    private var remaining = (maxHeap / 16).coerceIn(0, limit)
     private val retained = mutableSetOf<T>()
     fun offer(value:T, bytes:Int) {
         if (bytes > 0 && bytes <= remaining && retained.add(value)) remaining -= bytes

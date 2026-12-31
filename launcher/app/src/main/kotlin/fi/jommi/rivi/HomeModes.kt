@@ -12,14 +12,20 @@ internal object HomeModes {
 
     fun setGuest(context: Context, enabled: Boolean) = change(context, "guest", enabled)
     fun setSafe(context: Context, enabled: Boolean) = change(context, "safe", enabled)
+    fun automaticSince(context: Context) = store(context).getLong("safeSince", 0L)
+    fun enterAutomatic(context: Context) = change(context, "safe", true, System.currentTimeMillis())
 
     @Synchronized
-    private fun change(context: Context, key: String, enabled: Boolean): Boolean {
+    private fun change(context: Context, key: String, enabled: Boolean, since: Long = 0L): Boolean {
         val prefs = store(context)
         if (prefs.getBoolean(key, false) == enabled) return true
         // Change the boundary atomically. A worker from before a complete guest session
         // must still fail its generation check after the owner's Home has returned.
-        prefs.edit().putBoolean(key, enabled).putLong("generation", generation(context) + 1).apply()
+        val edit = prefs.edit().putBoolean(key, enabled).putLong("generation", generation(context) + 1)
+        if (key == "safe") {
+            if (enabled && since > 0L) edit.putLong("safeSince", since) else edit.remove("safeSince")
+        }
+        edit.apply()
         return true
     }
 }

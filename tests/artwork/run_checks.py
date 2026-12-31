@@ -29,7 +29,7 @@ if not existing.is_file(): raise RuntimeError('Build :app:testReleaseUnitTest in
 testcp=[jar('kotlin-stdlib-2.1.0.jar'),jar('annotations-13.0.jar'),jar('junit-4.13.2.jar'),jar('hamcrest-core-1.3.jar'),jsonjar,existing,android]
 source=repo/'launcher/app/src/main/kotlin/fi/jommi/rivi'
 owned=['ContentModel.kt','ContentRepository.kt','CatalogTransport.kt','CatalogPayload.kt','RecommendationPolicy.kt','BalancedArtworkPolicy.kt','TvmazeArtworkParser.kt','PresentationArtworkResolver.kt']
-owned+=['PersonalHome.kt','HomeModes.kt','PersonalizationStore.kt','PersonalizationPolicy.kt','PlaybackHistory.kt',
+owned+=['PersonalHome.kt','HomeModes.kt','PersonalizationStore.kt','PersonalizationPolicy.kt','PlaybackHistory.kt','HistoryReason.kt',
         'ProviderPlaybackPolicy.kt','ViewingHistoryMode.kt','SettingsBackupGuard.kt']
 files=[source/name for name in owned if (source/name).exists()]
 files.append(repo/'launcher/app/src/test/kotlin/fi/jommi/rivi/PresentationArtworkChecks.kt')

@@ -81,7 +81,7 @@ internal class HomeStartupGuard(private val app: Context) {
             val service = app.getSystemService(ActivityManager::class.java) ?: return emptyList()
             service.getHistoricalProcessExitReasons(app.packageName, 0, 12).mapNotNull { exit ->
                 val crash = exit.reason == ApplicationExitInfo.REASON_CRASH ||
-                    exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
+                    exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || exit.reason == ApplicationExitInfo.REASON_ANR
                 StartupCrashPolicy.markedStart(exit.processStateSummary, crash, exit.timestamp)
             }
         }.getOrDefault(emptyList())

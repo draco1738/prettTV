@@ -11,7 +11,7 @@ import android.view.ViewTreeObserver
 import android.view.Window
 
 /** Quiet, local measurements for the current Home instance. No polling, trace files or uploads. */
-internal class HomeHealth(private val window:Window, private val worker:Handler) {
+internal class HomeHealth(private val window:Window, private val worker:Handler, private val workload:HomeWorkload) {
     private val returns = HomeTimings()
     private val moves = HomeTimings()
     private val frames = HomeTimings(240)
@@ -25,7 +25,11 @@ internal class HomeHealth(private val window:Window, private val worker:Handler)
 
     private val frameListener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
         val duration = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
-        if (duration >= 0) frames.record(duration / 1_000_000)
+        if (duration >= 0) {
+            val ms = duration / 1_000_000
+            frames.record(ms)
+            workload.frame(SystemClock.uptimeMillis(), ms)
+        }
     }
     private val drawListener = ViewTreeObserver.OnDrawListener {
         if (homeStart != null || moved) {
@@ -73,6 +77,7 @@ internal class HomeHealth(private val window:Window, private val worker:Handler)
             "D-pad to draw   " + moves.snapshot().label(),
             "Frame duration   " + frame.label(),
             "Frames of 50 ms or more   ${frame.slow} of ${frame.size}",
+            if (workload.constrained(SystemClock.uptimeMillis())) "Artwork preloading paused" else "Artwork preloading adaptive",
             exits,
             "Timings stay in memory on this TV. Exit counts come from Android."
         ).joinToString("\n")

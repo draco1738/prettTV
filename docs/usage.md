@@ -4,7 +4,15 @@
 
 Choose a layout, arrange your apps and use the remote to move through your Home screen. The same apps, viewing history and feeds are available in all four layouts.
 
-The controls below describe the 0.9.2 development branch. [Validation](validation.md) separates local checks from physical TV observations.
+The controls below describe the 0.10.0 development branch. [Validation](validation.md) separates local checks from physical TV observations.
+
+## New in the development build
+
+- **Hold OK on a show → Why this title?** See which service supplied the card and whether its position comes from local activity, a service progress change or imported history. Home explains when it cannot confirm the timestamp.
+- **Hold OK → Not mine** removes a shared title from your Home. Undo it in the top bar. Streaming accounts and profiles stay unchanged.
+- **Hold OK on an app → Audio on launch** lets you choose TV speakers, HDMI ARC or Bluetooth audio. **Keep current output** is the default and clears a saved rule. Home launches and supported resume links use the rule. Buttons handled by the system or other apps can bypass Home.
+- The audio rule changes the TV’s output. It stays selected after you leave the app. Bluetooth audio requires an already connected device. If prettTV cannot confirm the route, choose **Cancel** or **Open anyway**. Cancelling stops the launch. A route change already sent to the TV may still take effect.
+- **Settings → Support → Home diagnostics** shows whether Home is temporarily limiting preloading.
 
 ## Personal Home
 
@@ -34,7 +42,7 @@ The Guide keeps text and controls anchored as focused landscape artwork moves sl
 | **TV & audio → Audio devices → Audio presets** | Press OK to switch. Hold OK to save the verified current output. Headphones starts on Bluetooth, Movies on HDMI ARC and Gaming on TV speakers. A missing route stays unavailable. Mappings belong to this device. They leave audio delay, volume and Bluetooth power alone. |
 | **TV & audio → OLED screensaver** | Preview the clock with the TV’s time format. It moves each minute and can show a fresh local temperature. Weather stays hidden in Guest and Safe modes. Select the dream in Android settings separately if your TV exposes it. |
 | **Support → Smart cleanup** | Review storage below 1 GB or 10% free, apps last seen at least 30 days ago, and measurable caches of 100 MB or more. Unknown usage stays unknown. Other apps open Android App info. Clearing prettTV artwork requires confirmation and only removes the unchanged files reviewed. |
-| **Support → Safe Home** | Use a lightweight grid of installed apps without personal rows, feeds or artwork. Choose **Exit Safe Home** to retry. Three confirmed early crashes in two minutes also trigger it. A background kill does not qualify. This is separate from the double-confirmed stock restore. |
+| **Support → Safe Home** | Use a lightweight grid of installed apps without personal rows, feeds or artwork. Choose **Exit Safe Home** to retry. Three confirmed early crashes or marked startup hangs within two minutes also trigger it. A background kill does not qualify. After an automatic fallback, the next fresh Home start after ten minutes retries the normal layout. Manually selected Safe Home stays active until you exit it. This is separate from the double-confirmed stock restore. |
 | **Support → Updates** | Stable is the default. Beta and Experimental require opt-in. Returning to Stable waits for a newer version code. Read the [channel rules](../tools/update-channels.md) before switching. |
 
 ## Choose a layout
@@ -276,7 +284,7 @@ If a title's viewing order is stale, hold OK → **I watched this most recently*
 
 **Settings → Support → Home diagnostics** shows time to first draw, returns to Home, D-pad focus changes and frame duration. The 95th percentile helps spot occasional long waits. These times are measured inside the launcher. The D-pad measurement ends when drawing starts and excludes display and Bluetooth transmission latency. Home keeps up to 120 samples per interaction and 240 frames in memory, with no history of which buttons, apps or titles you used. On Android 11 and newer, Android can also supply counts of crashes and unresponsive exits among the last 16 recorded prettTV exits. Those counts can span versions. No diagnostic overlay, network upload or periodic polling is involved.
 
-**Home after a show.** When Android keeps Home alive, the selected shelf and a small set of already visible images can be reused. The image allowance is capped at 6 MiB and one sixteenth of the process heap, whichever is smaller. Memory pressure can discard it. After a process restart, Home rebuilds normally.
+**Home after a show.** When Android keeps Home alive, the selected shelf and a small set of already visible images can be reused. Home drops offscreen images after three seconds. It keeps a selection from the outgoing viewport for up to three minutes, capped at one sixteenth of the heap and 10 MiB, or 3 MiB on low-memory devices. Memory pressure can discard it sooner. After a process restart, Home rebuilds normally.
 
 **Continue watching** orders eligible shows and movies before applying the display limit. Activity from an app with no usable position cannot by itself create local resume progress. With stale or missing timestamps, a verified progress change can establish the order in which this TV saw updates. Shared progress can still arrive late. Use **More options → I watched this most recently** to correct a title, or switch to **This TV** for local viewing only.
 

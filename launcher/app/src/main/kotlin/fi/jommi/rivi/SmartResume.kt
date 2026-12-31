@@ -16,6 +16,7 @@ internal class SmartResume(
     apps: List<AppEntry>,
     private val launchApp: (AppEntry) -> Unit,
     private val onDirectLaunch: (AppEntry) -> Unit = {},
+    private val route: (AppEntry, () -> Unit) -> Unit = { _, open -> open() },
 ) {
     private val epoch = SettingsBackupGuard.generation
     private val mode = HomeModes.generation(activity)
@@ -73,13 +74,16 @@ internal class SmartResume(
     private fun open(option: ResumeChoice) {
         if (!active()) return
         val app = installed[option.program.packageName] ?: return unavailable()
-        val data = option.data
-        if (data != null && dispatch(app, data)) {
-            onDirectLaunch(app)
-            return
+        route(app) {
+            if (active()) {
+                val data = option.data
+                if (data != null && dispatch(app, data)) onDirectLaunch(app)
+                else {
+                    message("Find " + target.title + " in " + app.label)
+                    launchApp(app)
+                }
+            }
         }
-        message("Find " + target.title + " in " + app.label)
-        launchApp(app)
     }
 
     private fun dispatch(app: AppEntry, data: String): Boolean {

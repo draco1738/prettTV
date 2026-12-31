@@ -7,6 +7,11 @@ internal object StartupCrashPolicy {
     const val STARTUP_MS = 12_000L
     const val WINDOW_MS = 120_000L
     const val LIMIT = 3
+    const val RETRY_AFTER_MS = 10 * 60_000L
+
+    // Manual Safe Home has no timestamp. Never eject someone from a running recovery screen.
+    fun shouldRetry(automaticSince: Long, now: Long) =
+        automaticSince > 0 && now >= automaticSince && now - automaticSince >= RETRY_AFTER_MS
     private const val MARKER = "pretttv:home:1:"
 
     fun marker(startedAt: Long) = (MARKER + startedAt).toByteArray(Charsets.US_ASCII)

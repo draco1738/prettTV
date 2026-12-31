@@ -29,6 +29,16 @@ class PlaybackHistory internal constructor(private val prefs:android.content.Sha
     internal val modeGeneration get()=privacy.generation
     companion object { private val historyLock=Any(); private const val MAX_KNOWN=2000 }
     private fun key(p:Program)=p.packageName+"|"+p.titleKey
+    /** Read the same title key and timestamps used by merge. Never cross a privacy boundary. */
+    internal fun reasonFor(p: Program, localOnly: Boolean, mode: Long): HistoryReason? {
+        if (!privacy.allowed(mode)) return null
+        val k = key(p)
+        fun stamp(name: String) = try { prefs.getLong("$name:$k", 0L) } catch (_: ClassCastException) { 0L }
+        val reason = HistoryReason.forItem(p, stamp("played"), if (localOnly) 0 else stamp("providerObserved"),
+            if (localOnly) 0 else stamp("baseline"), localOnly, System.currentTimeMillis())
+        return reason.takeIf { privacy.allowed(mode) }
+    }
+
     private fun json(p:Program)=JSONObject().put("id",p.id).put("title",p.title).put("detail",p.detail).put("art",p.art)
         .put("pkg",p.packageName).put("app",p.app).put("uri",p.intentUri).put("pos",p.position).put("dur",p.duration).put("type",p.mediaType)
         .put("imdbId",p.imdbId).put("releaseYear",p.releaseYear).put("posterArt",p.posterArt)
